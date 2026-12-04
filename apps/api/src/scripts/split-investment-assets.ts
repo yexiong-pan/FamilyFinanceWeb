@@ -4,9 +4,10 @@ import { Prisma, PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 const zero = new Prisma.Decimal(0);
 const sum = (values: Prisma.Decimal[]) => values.reduce((total, value) => total.plus(value), zero);
-const currentMonth = new Intl.DateTimeFormat("sv-SE", {
+const monthFormatter = new Intl.DateTimeFormat("sv-SE", {
   year: "numeric", month: "2-digit", timeZone: "Asia/Shanghai"
-}).format(new Date());
+});
+const currentMonth = monthFormatter.format(new Date());
 
 const include = {
   holdings: { include: { snapshots: { orderBy: { month: "asc" as const } } } },
@@ -14,7 +15,7 @@ const include = {
 } satisfies Prisma.AccountInclude;
 type Portfolio = Prisma.AccountGetPayload<{ include: typeof include }>;
 
-function planSplit(portfolio: Portfolio, confirmedAt: Date | null, existingIds: Set<string>) {
+export function planSplit(portfolio: Portfolio, confirmedAt: Date | null, existingIds: Set<string>) {
   const { familyId, holdings } = portfolio;
   const problems: string[] = [];
   const retainedMonths: string[] = [];
@@ -30,17 +31,28 @@ function planSplit(portfolio: Portfolio, confirmedAt: Date | null, existingIds: 
   const accounts = holdingsWithHistory.map(({ holding, profit }) => ({
     id: `asset-${holding.id}`, familyId, name: holding.name, type: holding.type === "stock" ? "股票" : "基金",
     ownerName: portfolio.ownerName, purpose: portfolio.purpose,
-    currentValue: holding.marketValue, cumulativeProfit: profit, legacyPortfolioId: portfolio.id,
+    currentValue: holding.deletedAt ? zero : holding.marketValue,
+    cumulativeProfit: holding.deletedAt ? null : profit, legacyPortfolioId: portfolio.id,
+    // Imported closed positions exist only for their recorded historical months.
+    ...(holding.deletedAt ? { createdAt: holding.deletedAt, deletedAt: holding.deletedAt } : {}),
     note: [holding.code, holding.note].filter(Boolean).join(" ") || null
   }));
   if (accounts.some((a) => existingIds.has(a.id))) problems.push("目标资产 ID 已存在，请核查是否手动迁移过");
   if (holdings.some((h) => h.familyId !== familyId || h.snapshots.some((s) => s.familyId !== familyId)) ||
       portfolio.snapshots.some((s) => s.familyId !== familyId)) problems.push("存在跨家庭关联");
-  if (holdings.some((h) => h.deletedAt)) problems.push("含已关闭持仓，需核对历史已实现收益");
+  if (holdings.every((h) => h.deletedAt)) problems.push("没有有效持仓，需确认原账户的处理方式");
+  for (const h of holdings) {
+    if (!h.deletedAt) continue;
+    const month = monthFormatter.format(h.deletedAt);
+    if (month >= currentMonth || h.snapshots.some((s) => s.month >= month ||
+        !s.realizedProfit.isZero() || !s.redemptionAmount.isZero() || !s.redemptionCost.isZero())) {
+      problems.push(`已关闭持仓「${h.name}」的关闭月份或赎回收益需核对`);
+    }
+  }
   if (portfolio._count.recurringCashflows) problems.push("存在定期收支，请先确认收付款账户");
   if (!portfolio.cashBalance.isZero()) problems.push("含独立现金余额，需确认现金归属");
   if (!portfolio.currentValue.equals(sum(accounts.map((a) => a.currentValue)))) problems.push("当前余额与持仓合计不符");
-  if (portfolio.cumulativeProfit && !portfolio.cumulativeProfit.equals(sum(accounts.map((a) => a.cumulativeProfit)))) {
+  if (portfolio.cumulativeProfit && !portfolio.cumulativeProfit.equals(sum(accounts.map((a) => a.cumulativeProfit ?? zero)))) {
     problems.push("当前累计收益与持仓收益合计不符");
   }
 
@@ -55,13 +67,14 @@ function planSplit(portfolio: Portfolio, confirmedAt: Date | null, existingIds: 
   const replacedProfits: string[] = [];
   for (const month of months) {
     const snapshot = monthEnds.get(month);
+    const positions = holdingsWithHistory.filter(({ holding }) => !holding.deletedAt || month < monthFormatter.format(holding.deletedAt));
     const useLive = month === currentMonth && snapshot?.value.equals(portfolio.currentValue) &&
-      confirmedAt && holdings.every((h) => h.updatedAt <= confirmedAt && !h.snapshots.some((s) => s.month === month));
-    const rows = holdingsWithHistory.flatMap(({ holding, monthly, profit }) => {
+      confirmedAt && positions.every(({ holding, monthly }) => holding.updatedAt <= confirmedAt && !monthly.has(month));
+    const rows = positions.flatMap(({ holding, monthly, profit }) => {
       const entry = useLive ? { value: holding.marketValue, profit } : monthly.get(month);
       return entry ? [{ accountId: `asset-${holding.id}`, ...entry }] : [];
     });
-    if (snapshot && rows.length === holdings.length && (!snapshot.cashBalance || snapshot.cashBalance.isZero()) &&
+    if (snapshot && rows.length > 0 && rows.length === positions.length && (!snapshot.cashBalance || snapshot.cashBalance.isZero()) &&
         snapshot.value.equals(sum(rows.map((r) => r.value)))) {
       balances.push(...rows.map(({ accountId, value }) => ({ familyId, accountId, date: snapshot.date, value })));
       replacedSnapshots.push(snapshot.id);
@@ -143,4 +156,6 @@ async function main() {
   console.log(result);
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+if (require.main === module) {
+  main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+}
