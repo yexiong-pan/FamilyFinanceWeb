@@ -23,28 +23,3 @@ export function buildLiabilityCoverage(
     repaymentPercent: initial === 0 ? 0 : Math.round(Math.max(0, Math.min(100, (1 - current / initial) * 100)) * 10) / 10
   };
 }
-
-type ComparableSnapshotSummary = {
-  totalAssets: string;
-  totalLiabilities: string;
-  netAssets: string;
-  investmentMarketValue: string;
-};
-
-export function snapshotComparisonRows(current: ComparableSnapshotSummary, compared: ComparableSnapshotSummary) {
-  return [
-    ["总资产", "totalAssets"],
-    ["总负债", "totalLiabilities"],
-    ["净资产", "netAssets"],
-    ["投资市值", "investmentMarketValue"]
-  ].map(([label, key]) => {
-    const currentValue = current[key as keyof ComparableSnapshotSummary];
-    const comparedValue = compared[key as keyof ComparableSnapshotSummary];
-    return {
-      label,
-      current: currentValue,
-      compared: comparedValue,
-      change: (Number(currentValue) - Number(comparedValue)).toFixed(2)
-    };
-  });
-}

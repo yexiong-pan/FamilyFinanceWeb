@@ -15,12 +15,15 @@ import type {
   InvestmentValuationInput,
   Liability,
   LiabilityRepaymentRecord,
+  MonthlyAssets,
+  MonthlyAssetHistoryPeriod,
   MonthlyReviewStatus,
   MonthlySnapshotData,
   MoneyAmount,
+  SaveMonthlyAssetsInput,
   YearlyReportData
 } from "@family-finance/shared";
-import { calculateDashboardSummary, normalizeMoney } from "@family-finance/shared";
+import { calculateDashboardSummary, monthlyAssetAmountPattern, monthlyAssetHistoryPeriods, normalizeMoney } from "@family-finance/shared";
 import type {
   AccountTypeInput,
   Category,
@@ -48,6 +51,18 @@ const EMPTY_MORTGAGE_CASHFLOWS = {
   mortgageCashflowObligations: async () => []
 } satisfies Pick<MortgageService, "mortgageCashflowObligations">;
 
+const monthlyAssetAmount = new RegExp(`^${monthlyAssetAmountPattern}$`);
+
+function validAssetProfit(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && monthlyAssetAmount.test(value));
+}
+
+function validateMonth(month: string | undefined): asserts month is string {
+  if (typeof month !== "string" || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new BadRequestException("请选择有效的月份");
+  }
+}
+
 @Injectable()
 export class FinanceService {
   constructor(
@@ -58,13 +73,14 @@ export class FinanceService {
   async getDashboardSummary(month: string): Promise<DashboardSummary> {
     await this.repository.ensureBaseData();
     const monthEnd = `${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, "0")}`;
-    const [accounts, transactions, budgets, holdings, liabilities, mortgageCashflows] = await Promise.all([
+    const [accounts, transactions, budgets, holdings, liabilities, mortgageCashflows, monthlyAssets] = await Promise.all([
       this.repository.listAccountsForMonth(month),
       this.repository.listTransactions({ month }),
       this.repository.listBudgets(month),
       this.repository.listHoldingsForMonth(month),
       this.repository.listLiabilitiesForMonth(month),
-      this.mortgageService.mortgageCashflowObligations(`${month}-01`, monthEnd)
+      this.mortgageService.mortgageCashflowObligations(`${month}-01`, monthEnd),
+      this.repository.getMonthlyAssets(month)
     ]);
     const summary = calculateDashboardSummary({
       month,
@@ -83,6 +99,11 @@ export class FinanceService {
     const mortgageCashCents = mortgageCashflows.reduce((total, cashflow) => total + Math.round(Number(cashflow.selfFundAmount) * 100), 0);
     return {
       ...summary,
+      assetCumulativeProfit: monthlyAssets.cumulativeProfit,
+      ...(monthlyAssets.total === null ? {} : {
+        totalAssets: monthlyAssets.total,
+        netAssets: normalizeMoney((Number(monthlyAssets.total) - Number(summary.totalLiabilities)).toFixed(2))
+      }),
       monthlyDebtPayment: normalizeMoney(((otherDebtCents + mortgageDueCents) / 100).toFixed(2)),
       monthlyDebtCashPayment: normalizeMoney(((otherDebtCents + mortgageCashCents) / 100).toFixed(2)),
       monthlyProvidentFundOffset: normalizeMoney((mortgageOffsetCents / 100).toFixed(2)),
@@ -166,15 +187,46 @@ export class FinanceService {
     return this.repository.listAccountsForMonth(month);
   }
 
+  async getMonthlyAssets(month: string): Promise<MonthlyAssets> {
+    validateMonth(month);
+    return this.repository.getMonthlyAssets(month);
+  }
+
+  async getMonthlyAssetHistory(end: string, period: string): Promise<MonthlyAssets[]> {
+    validateMonth(end);
+    const count = Number(period) as MonthlyAssetHistoryPeriod;
+    if (!monthlyAssetHistoryPeriods.includes(count)) throw new BadRequestException("请选择有效的趋势区间");
+    return this.repository.getMonthlyAssetHistory(end, count);
+  }
+
+  async saveMonthlyAssets(input: SaveMonthlyAssetsInput): Promise<MonthlyAssets> {
+    validateMonth(input?.month);
+    if (
+      (input.savedAt !== null && typeof input.savedAt !== "string") ||
+      !Array.isArray(input.balances) || input.balances.length === 0 ||
+      input.balances.some((item) => !item || typeof item.accountId !== "string" || !item.accountId ||
+        typeof item.value !== "string" || !monthlyAssetAmount.test(item.value)) ||
+      new Set(input.balances.map(({ accountId }) => accountId)).size !== input.balances.length
+    ) {
+      throw new BadRequestException("请为每个账户填写一个有效的月末余额，最多保留两位小数");
+    }
+    if (input.balances.some(({ cumulativeProfit }) => !validAssetProfit(cumulativeProfit))) {
+      throw new BadRequestException("累计收益最多保留两位小数");
+    }
+    return this.repository.saveMonthlyAssets(input);
+  }
+
   async getAssetTrend(): Promise<AssetTrendPoint[]> {
     return this.repository.listAssetTrend();
   }
 
   async createAccount(input: CreateAccountInput): Promise<Account> {
+    if (!validAssetProfit(input.cumulativeProfit)) throw new BadRequestException("累计收益最多保留两位小数");
     return this.repository.createAccount(input);
   }
 
   async updateAccount(id: string, input: UpdateAccountInput, month?: string): Promise<Account> {
+    if (!validAssetProfit(input.cumulativeProfit)) throw new BadRequestException("累计收益最多保留两位小数");
     return this.repository.updateAccount(id, input, month);
   }
 
@@ -200,6 +252,11 @@ export class FinanceService {
 
   async listTransactions(filter: { month?: string } = {}): Promise<FinanceTransaction[]> {
     return this.repository.listTransactions(filter);
+  }
+
+  async listMonthlyCategoryExpenses(endMonth: string) {
+    validateMonth(endMonth);
+    return this.repository.listMonthlyCategoryExpenses(endMonth);
   }
 
   async listTransactionsPage(filter: import("@family-finance/shared").TransactionPageFilter) {

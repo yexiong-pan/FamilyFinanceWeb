@@ -450,6 +450,15 @@ function createRepository(): FinanceRepository {
     async listAccountsForMonth() {
       return accounts;
     },
+    async getMonthlyAssets(month) {
+      return { month, savedAt: null, total: null, accounts: [] };
+    },
+    async getMonthlyAssetHistory() {
+      return [];
+    },
+    async saveMonthlyAssets(input) {
+      return { month: input.month, savedAt: null, total: null, accounts: [] };
+    },
     async createAccount(input: CreateAccountInput) {
       const account = { id: `account-${accounts.length + 1}`, ...input, currentValue: normalizeMoney(input.currentValue) };
       accounts.push(account);
@@ -485,6 +494,7 @@ function createRepository(): FinanceRepository {
     async listTransactions(filter = {}) {
       return filter.month ? transactions.filter((item) => item.date.slice(0, 7) === filter.month) : transactions;
     },
+    async listMonthlyCategoryExpenses() { return []; },
     async listTransactionsPage(filter) {
       const items = transactions.filter((item) => item.date.slice(0, 7) === filter.month && item.kind === filter.kind);
       return {

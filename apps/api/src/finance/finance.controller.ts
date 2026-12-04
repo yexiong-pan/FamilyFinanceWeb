@@ -9,13 +9,12 @@ import type {
   FinanceTransaction,
   ImportTransactionsResult,
   InvestmentHolding,
-  InvestmentHoldingProfileInput,
-  InvestmentRedemptionInput,
-  InvestmentValuationInput,
   Liability,
   LiabilityRepaymentRecord,
+  MonthlyAssets,
   MonthlyReviewStatus,
   MonthlySnapshotData,
+  SaveMonthlyAssetsInput,
   YearlyReportData
 } from "@family-finance/shared";
 import { FinanceService } from "./finance.service";
@@ -28,7 +27,6 @@ import type {
   CreateAccountInput,
   UpdateAccountInput,
   CreateBudgetInput,
-  CreateInvestmentHoldingInput,
   CreateLiabilityInput,
   CreateTransactionInput,
   ImportTransactionsInput,
@@ -135,6 +133,21 @@ export class FinanceController {
     return month ? this.financeService.listAccountsForMonth(month) : this.financeService.listAccounts();
   }
 
+  @Get("accounts/monthly")
+  getMonthlyAssets(@Query("month") month: string): Promise<MonthlyAssets> {
+    return this.financeService.getMonthlyAssets(month);
+  }
+
+  @Get("accounts/monthly/history")
+  getMonthlyAssetHistory(@Query("end") end: string, @Query("period") period = "6"): Promise<MonthlyAssets[]> {
+    return this.financeService.getMonthlyAssetHistory(end, period);
+  }
+
+  @Post("accounts/monthly")
+  saveMonthlyAssets(@Body() input: SaveMonthlyAssetsInput): Promise<MonthlyAssets> {
+    return this.financeService.saveMonthlyAssets(input);
+  }
+
   @Get("dashboard/asset-trend")
   getAssetTrend(): Promise<AssetTrendPoint[]> {
     return this.financeService.getAssetTrend();
@@ -186,6 +199,11 @@ export class FinanceController {
   @Get("transactions")
   listTransactions(@Query("month") month?: string): Promise<FinanceTransaction[]> {
     return this.financeService.listTransactions({ month });
+  }
+
+  @Get("transactions/expense-trend")
+  listMonthlyCategoryExpenses(@Query("month") month: string) {
+    return this.financeService.listMonthlyCategoryExpenses(month);
   }
 
   @Get("transactions/page")
@@ -268,51 +286,9 @@ export class FinanceController {
   }
 
   @Get("investments")
+  // Read access to the legacy detail for existing integrations.
   listHoldings(@Query("month") month?: string): Promise<InvestmentHolding[]> {
     return month ? this.financeService.listHoldingsForMonth(month) : this.financeService.listHoldings();
-  }
-
-  @Post("investments")
-  createHolding(@Body() input: CreateInvestmentHoldingInput): Promise<InvestmentHolding> {
-    return this.financeService.createHolding(input);
-  }
-
-  @Patch("investments/:id")
-  updateHolding(
-    @Param("id") id: string,
-    @Body() input: CreateInvestmentHoldingInput,
-    @Query("month") month?: string
-  ): Promise<InvestmentHolding> {
-    return this.financeService.updateHolding(id, input, month);
-  }
-
-  @Patch("investments/:id/profile")
-  updateHoldingProfile(
-    @Param("id") id: string,
-    @Body() input: InvestmentHoldingProfileInput
-  ): Promise<InvestmentHolding> {
-    return this.financeService.updateHoldingProfile(id, input);
-  }
-
-  @Patch("investments/:id/valuation")
-  updateHoldingValuation(
-    @Param("id") id: string,
-    @Body() input: InvestmentValuationInput,
-    @Query("month") month?: string
-  ): Promise<InvestmentHolding> {
-    return this.financeService.updateHoldingValuation(id, input, month);
-  }
-
-  @Delete("investments/:id")
-  deleteHolding(@Param("id") id: string): Promise<void> {
-    return this.financeService.deleteHolding(id);
-  }
-
-  @Post("investments/snapshots")
-  snapshotAllInvestments(
-    @Body() input: { month: string; redemptions?: InvestmentRedemptionInput[] }
-  ) {
-    return this.financeService.snapshotAllInvestments(input.month, input.redemptions);
   }
 
   @Get("liabilities")

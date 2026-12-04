@@ -110,6 +110,15 @@ function createEmptyRepository(): FinanceRepository {
     async listAccountsForMonth() {
       return [];
     },
+    async getMonthlyAssets(month) {
+      return { month, savedAt: null, total: null, accounts: [] };
+    },
+    async getMonthlyAssetHistory() {
+      return [];
+    },
+    async saveMonthlyAssets(input) {
+      return { month: input.month, savedAt: null, total: null, accounts: [] };
+    },
     async listAssetTrend() {
       return [];
     },
@@ -137,6 +146,7 @@ function createEmptyRepository(): FinanceRepository {
     async listTransactions() {
       return [];
     },
+    async listMonthlyCategoryExpenses() { return []; },
     async listTransactionsPage() {
       return { items: [], total: 0, totalAmount: "0.00" };
     },

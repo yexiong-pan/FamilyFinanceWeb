@@ -711,7 +711,8 @@ describe("PrismaFinanceRepository investment account balances", () => {
       update: expect.objectContaining({ marketValue: "420.00", investedAmount: "300.00" })
     }));
     expect(accountSnapshotUpsert).toHaveBeenCalledWith(expect.objectContaining({
-      update: expect.objectContaining({ value: "420.00", cashBalance: "0.00" })
+      create: expect.objectContaining({ value: "420.00", cashBalance: "0.00" }),
+      update: {}
     }));
     expect(reviewUpsert).toHaveBeenCalledOnce();
   });
@@ -884,6 +885,91 @@ describe("PrismaFinanceRepository transaction confirmation", () => {
 });
 
 describe("PrismaFinanceRepository snapshot queries", () => {
+  it("distinguishes a missing monthly balance from a recorded zero", async () => {
+    const savedAt = new Date("2020-07-31T02:00:00.000Z");
+    const account = {
+      id: "account-cash",
+      name: "现金",
+      ownerName: "雄哥",
+      createdAt: new Date("2020-06-01T00:00:00.000Z"),
+      monthlyProfits: [{ month: "2020-07", value: "-3.00" }],
+      snapshots: [{ date: new Date("2020-06-30T00:00:00.000Z"), value: "50.00" }]
+    };
+    const client = {
+      monthlyReview: { findMany: vi.fn(async () => [{ month: "2020-07", assetsConfirmedAt: savedAt }]) },
+      account: { findMany: vi.fn(async () => [account]) }
+    };
+    const repository = new PrismaFinanceRepository({
+      $transaction: async (run: (tx: typeof client) => Promise<unknown>) => run(client)
+    } as never);
+    repository.ensureBaseData = async () => undefined;
+
+    await expect(repository.getMonthlyAssets("2020-07")).resolves.toMatchObject({
+      total: null,
+      cumulativeProfit: "-3.00",
+      accounts: [{ balance: null, previousBalance: "50.00", cumulativeProfit: "-3.00" }]
+    });
+    await expect(repository.saveMonthlyAssets({
+      month: "2020-07", savedAt: null, balances: [{ accountId: account.id, value: "0" }]
+    })).rejects.toMatchObject({ status: 409 });
+    account.snapshots.push({ date: new Date("2020-07-31T00:00:00.000Z"), value: "0.00" });
+    await expect(repository.getMonthlyAssets("2020-07")).resolves.toMatchObject({
+      total: "0.00", accounts: [{ balance: "0.00" }]
+    });
+  });
+
+  it("uses converted balances for itemized months and the archived total for an aggregate-only month", async () => {
+    const snapshot = (date: string, value: string) => ({ date: new Date(date), value });
+    const reviews = ["2020-07", "2020-08", "2020-09"].map((month) => ({
+      month, assetsConfirmedAt: new Date(month + "-20")
+    }));
+    const client = {
+      monthlyReview: { findMany: async () => reviews },
+      account: { findMany: async () => [
+        { id: "portfolio", name: "旧账户", ownerName: "成员", createdAt: new Date("2020-06-01"),
+          deletedAt: new Date("2020-09-25"), _count: { convertedAssets: 1 }, monthlyProfits: [],
+          snapshots: [snapshot("2020-08-31", "80.00")] },
+        { id: "asset", name: "基金", ownerName: "成员", createdAt: new Date("2020-09-25"),
+          deletedAt: null, legacyPortfolioId: "portfolio", _count: { convertedAssets: 0 }, monthlyProfits: [],
+          snapshots: [snapshot("2020-07-31", "70.00"), snapshot("2020-09-30", "90.00")] }
+      ] }
+    };
+    const repository = new PrismaFinanceRepository({
+      $transaction: (run: (tx: typeof client) => Promise<unknown>) => run(client)
+    } as never);
+    repository.ensureBaseData = async () => undefined;
+    const result = await repository.getMonthlyAssetHistory("2020-09", 3);
+    expect(result.map(({ total, accounts }) => [total, accounts.map((a) => a.id)])).toEqual([
+      ["70.00", ["asset"]], ["80.00", ["portfolio"]], ["90.00", ["asset"]]
+    ]);
+  });
+
+  it("returns a chronological series without filling the months between saved balances", async () => {
+    const dates = ["2020-06-30", "2020-08-31"];
+    const client = {
+      monthlyReview: { findMany: vi.fn(async () => dates.map((date) => ({
+        month: date.slice(0, 7), assetsConfirmedAt: new Date(date)
+      }))) },
+      account: { findMany: vi.fn(async () => [{
+        id: "account-cash", name: "现金", ownerName: "雄哥",
+        createdAt: new Date("2020-06-01"), deletedAt: null,
+        monthlyProfits: [{ month: "2020-08", value: "0.00" }],
+        snapshots: dates.map((date, index) => ({ date: new Date(date), value: index ? "0.00" : "12.50" }))
+      }]) }
+    };
+    const repository = new PrismaFinanceRepository({
+      $transaction: async (run: (tx: typeof client) => Promise<unknown>) => run(client)
+    } as never);
+    repository.ensureBaseData = async () => undefined;
+
+    const result = await repository.getMonthlyAssetHistory("2020-08", 3);
+    expect(result.map(({ month, total }) => [month, total])).toEqual([
+      ["2020-06", "12.50"], ["2020-07", null], ["2020-08", "0.00"]
+    ]);
+    expect(result.map(({ cumulativeProfit }) => cumulativeProfit)).toEqual([undefined, undefined, "0.00"]);
+    expect(client.account.findMany).toHaveBeenCalledOnce();
+  });
+
   it("uses live account values for the current month instead of an older snapshot", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-16T03:00:00.000Z"));
@@ -932,6 +1018,8 @@ describe("PrismaFinanceRepository snapshot queries", () => {
           ownerName: "雄哥",
           currentValue: "1000.00",
           cashBalance: "80.00",
+          cumulativeProfit: "75.00",
+          monthlyProfits: [{ value: "62.00" }],
           note: null,
           deletedAt: null,
           createdAt: new Date("2026-06-01T00:00:00.000Z"),
@@ -970,7 +1058,7 @@ describe("PrismaFinanceRepository snapshot queries", () => {
 
     try {
       await expect(repository.listAccountsForMonth("2026-07")).resolves.toEqual([
-        expect.objectContaining({ currentValue: "900.00", cashBalance: "60.00", snapshotStatus: "missing" })
+        expect.objectContaining({ currentValue: "900.00", cashBalance: "60.00", cumulativeProfit: "62.00", snapshotStatus: "missing" })
       ]);
       await expect(repository.listHoldingsForMonth("2026-07")).resolves.toEqual([
         expect.objectContaining({ snapshotStatus: "missing" })

@@ -1,8 +1,8 @@
 import { type CashflowFilters, writeCashflowFilters } from "./data/cashflow-route";
 
 export type PageKey = "report" | "spending" | "income" | "checkup" | "mortgage" | "calendar" | "health" | "settings";
-export type CashflowTabKey = "summary" | "details";
-export type CheckupTabKey = "assets" | "safety" | "liabilities" | "investments" | "history";
+export type CashflowTabKey = "summary" | "details" | "trend";
+export type CheckupTabKey = "assets" | "history" | "safety" | "liabilities";
 export type ReportTabKey = "monthly" | "yearly";
 export type CalendarTabKey = "month" | "year" | "events";
 export type HealthTabKey = "overview" | "glucose" | "medication" | "body";
@@ -38,6 +38,7 @@ const routePaths = new Map<string, AppRoute>([
   ["/dashboard", { page: "report", tab: "monthly" }],
   ["/spending", { page: "spending", tab: "summary" }],
   ["/spending/summary", { page: "spending", tab: "summary" }],
+  ["/spending/trend", { page: "spending", tab: "trend" }],
   ["/spending/details", { page: "spending", tab: "details" }],
   ["/transactions", { page: "spending", tab: "summary" }],
   ["/income", { page: "income", tab: "summary" }],
@@ -45,14 +46,15 @@ const routePaths = new Map<string, AppRoute>([
   ["/income/details", { page: "income", tab: "details" }],
   ["/checkup", { page: "checkup", tab: "assets" }],
   ["/checkup/assets", { page: "checkup", tab: "assets" }],
+  ["/checkup/accounts", { page: "checkup", tab: "assets" }],
   ["/checkup/safety", { page: "checkup", tab: "safety" }],
   ["/checkup/liabilities", { page: "checkup", tab: "liabilities" }],
-  ["/checkup/investments", { page: "checkup", tab: "investments" }],
+  ["/checkup/investments", { page: "checkup", tab: "assets" }],
   ["/checkup/history", { page: "checkup", tab: "history" }],
   ["/accounts", { page: "checkup", tab: "assets" }],
   ["/asset-history", { page: "checkup", tab: "history" }],
   ["/liabilities", { page: "checkup", tab: "liabilities" }],
-  ["/investments", { page: "checkup", tab: "investments" }],
+  ["/investments", { page: "checkup", tab: "assets" }],
   ["/mortgage", { page: "mortgage", tab: "overview" }],
   ["/mortgage/overview", { page: "mortgage", tab: "overview" }],
   ["/mortgage/plan", { page: "mortgage", tab: "plan" }],
@@ -95,7 +97,7 @@ export function pathForPage(page: PageKey): string {
 export function routeForMonthlyReview(item: MonthlyReviewItemKey): AppRoute {
   if (item === "income") return { page: "income", tab: "details" };
   if (item === "spending") return { page: "spending", tab: "details" };
-  return { page: "checkup", tab: item };
+  return { page: "checkup", tab: item === "investments" ? "assets" : item };
 }
 
 export function routeFromPath(pathname: string): AppRoute {

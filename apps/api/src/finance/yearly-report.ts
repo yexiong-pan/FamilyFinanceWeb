@@ -11,6 +11,7 @@ export interface YearlySnapshotInput {
   totalAssets?: MoneyAmount;
   totalLiabilities?: MoneyAmount;
   netAssets?: MoneyAmount;
+  assetCumulativeProfit?: MoneyAmount;
   investmentMarketValue?: MoneyAmount;
   investmentProfit?: MoneyAmount;
 }
@@ -44,6 +45,7 @@ export function buildYearlyReport(input: {
       ...(snapshot?.totalAssets === undefined ? {} : { totalAssets: snapshot.totalAssets }),
       ...(snapshot?.totalLiabilities === undefined ? {} : { totalLiabilities: snapshot.totalLiabilities }),
       ...(snapshot?.netAssets === undefined ? {} : { netAssets: snapshot.netAssets }),
+      ...(snapshot?.assetCumulativeProfit === undefined ? {} : { assetCumulativeProfit: snapshot.assetCumulativeProfit }),
       ...(snapshot?.investmentMarketValue === undefined ? {} : { investmentMarketValue: snapshot.investmentMarketValue }),
       ...(snapshot?.investmentProfit === undefined ? {} : { investmentProfit: snapshot.investmentProfit })
     };
@@ -110,6 +112,7 @@ export function buildYearlyReport(input: {
         yearEndSnapshotMonth: yearEnd.month,
         ...(baseline === undefined ? {} : { netAssetsChange: subtractMoney(yearEnd.netAssets, baseline) })
       }),
+      ...(yearEnd?.assetCumulativeProfit === undefined ? {} : { yearEndAssetCumulativeProfit: yearEnd.assetCumulativeProfit }),
       ...(yearEnd?.investmentMarketValue === undefined ? {} : { yearEndInvestmentMarketValue: yearEnd.investmentMarketValue }),
       ...(yearEnd?.investmentProfit === undefined ? {} : { yearEndInvestmentProfit: yearEnd.investmentProfit })
     },

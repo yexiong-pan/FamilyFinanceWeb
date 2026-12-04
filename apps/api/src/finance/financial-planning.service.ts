@@ -236,7 +236,6 @@ export class FinancialPlanningService {
       { key: "spending", label: "支出已确认", complete: status.spending, severity: "required" as const },
       { key: "assets", label: "资产已保存快照", complete: status.assets, severity: "required" as const },
       { key: "liabilities", label: "负债已保存快照", complete: status.liabilities, severity: "required" as const },
-      { key: "investments", label: "投资已保存快照", complete: status.investments, severity: "required" as const },
       {
         key: "pending-income-transactions",
         label: "没有待确认收入流水",
@@ -261,8 +260,8 @@ export class FinancialPlanningService {
       {
         key: "fresh-accounts",
         label: "资产余额近期已更新",
-        complete: staleAccounts === 0,
-        detail: staleAccounts ? `${staleAccounts} 个账户超过30天未更新` : undefined,
+        complete: status.assets || staleAccounts === 0,
+        detail: !status.assets && staleAccounts ? `${staleAccounts} 个账户超过30天未更新` : undefined,
         severity: "warning" as const
       },
       {
@@ -276,8 +275,7 @@ export class FinancialPlanningService {
     const requiredComplete = status.income
       && status.spending
       && status.assets
-      && status.liabilities
-      && status.investments;
+      && status.liabilities;
 
     return {
       month,

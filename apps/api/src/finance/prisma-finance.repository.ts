@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable } from "@nestjs/common";
 import type { Prisma, Account as DbAccount, AccountTypeOption as DbAccountTypeOption, Budget as DbBudget, Category as DbCategory, CategoryMapping as DbCategoryMapping, FamilyMember, FinanceTransaction as DbTransaction, InvestmentHolding as DbHolding, Liability as DbLiability, LiabilityRepayment as DbLiabilityRepayment } from "@prisma/client";
 import { normalizeMoney } from "@family-finance/shared";
 import type {
@@ -16,9 +16,13 @@ import type {
   InvestmentValuationInput,
   Liability,
   LiabilityRepaymentRecord,
+  MonthlyCategoryExpense,
+  MonthlyAssets,
+  MonthlyAssetHistoryPeriod,
   MonthlyReviewStatus,
   MonthlySnapshotData,
-  MoneyAmount
+  MoneyAmount,
+  SaveMonthlyAssetsInput
 } from "@family-finance/shared";
 import { PrismaService } from "../prisma.service";
 import type {
@@ -81,7 +85,10 @@ export class PrismaFinanceRepository implements FinanceRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async ensureBaseData(): Promise<void> {
-    this.baseDataReady ??= this.createBaseData();
+    this.baseDataReady ??= this.createBaseData().catch((error: unknown) => {
+      this.baseDataReady = undefined;
+      throw error;
+    });
     await this.baseDataReady;
   }
 
@@ -299,17 +306,25 @@ export class PrismaFinanceRepository implements FinanceRepository {
     await this.ensureBaseData();
     if (isCurrentMonth(month)) return this.listAccounts();
     const monthEnd = nextMonthStart(month);
+    const snapshotDate = monthSnapshotDate(month);
     const [accounts, snapshots] = await Promise.all([
       this.prisma.account.findMany({
-        where: { familyId: DEFAULT_FAMILY_ID, deletedAt: null, createdAt: { lt: monthEnd } },
-        orderBy: { createdAt: "asc" }
+        where: {
+          familyId: DEFAULT_FAMILY_ID,
+          OR: [
+            { deletedAt: null, createdAt: { lt: monthEnd } },
+            { legacyPortfolioId: { not: null }, snapshots: { some: { date: snapshotDate } } },
+            { convertedAssets: { some: {} }, snapshots: { some: { date: snapshotDate } } }
+          ]
+        },
+        orderBy: { createdAt: "asc" },
+        include: { monthlyProfits: { where: { month }, select: { value: true } } }
       }),
       this.prisma.accountSnapshot.findMany({
         where: { familyId: DEFAULT_FAMILY_ID, date: { lt: monthEnd } },
         orderBy: { date: "asc" }
       })
     ]);
-    const snapshotDate = monthSnapshotDate(month);
     const latestByAccount = new Map(snapshots.map((snapshot) => [snapshot.accountId, snapshot]));
     const snapshotForMonthByAccount = new Map(
       snapshots
@@ -319,15 +334,78 @@ export class PrismaFinanceRepository implements FinanceRepository {
     return accounts.map((account) => {
       const snapshot = latestByAccount.get(account.id);
       const monthlySnapshot = snapshotForMonthByAccount.get(account.id);
+      const profit = account.monthlyProfits[0]?.value;
       return {
         ...mapAccount(account),
         currentValue: snapshot ? decimalToMoney(snapshot.value) : decimalToMoney(account.currentValue),
+        cumulativeProfit: profit === undefined ? undefined : decimalToMoney(profit),
         cashBalance: snapshot?.cashBalance === null || snapshot?.cashBalance === undefined
           ? optionalDecimalToMoney(account.cashBalance)
           : decimalToMoney(snapshot.cashBalance),
         snapshotStatus: monthlySnapshot ? "available" : "missing"
       };
     });
+  }
+
+  async getMonthlyAssets(month: string): Promise<MonthlyAssets> {
+    await this.ensureBaseData();
+    return this.prisma.$transaction((tx) => readMonthlyAssets(tx, month), { isolationLevel: "RepeatableRead" });
+  }
+
+  async getMonthlyAssetHistory(end: string, period: MonthlyAssetHistoryPeriod): Promise<MonthlyAssets[]> {
+    await this.ensureBaseData();
+    const months = [end];
+    while (months.length < period) months.unshift(previousMonth(months[0]!));
+    return this.prisma.$transaction((tx) => readMonthlyAssetMonths(tx, months), { isolationLevel: "RepeatableRead" });
+  }
+
+  async saveMonthlyAssets({ month, savedAt, balances }: SaveMonthlyAssetsInput): Promise<MonthlyAssets> {
+    if (month > currentFinanceMonth()) throw new BadRequestException("未来月份还不能盘点");
+    await this.ensureBaseData();
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const current = await readMonthlyAssets(tx, month);
+        if (current.savedAt !== savedAt) {
+          throw new ConflictException("该月资产已有更新，请刷新后重新核对");
+        }
+        const accountIds = new Set(balances.map(({ accountId }) => accountId));
+        const recordableAccounts = current.accounts.filter((account) => account.recordable !== false);
+        if (recordableAccounts.length !== accountIds.size || recordableAccounts.some(({ id }) => !accountIds.has(id))) {
+          throw new ConflictException("账户列表已变化，请刷新后重新核对");
+        }
+        const date = monthSnapshotDate(month);
+        for (const { accountId, value: balance, cumulativeProfit } of balances) {
+          const value = normalizeMoney(balance);
+          await tx.accountSnapshot.upsert({
+            where: { accountId_date: { accountId, date } },
+            create: { familyId: DEFAULT_FAMILY_ID, accountId, date, value },
+            update: { value }
+          });
+          if (cumulativeProfit === null) {
+            await tx.accountMonthlyProfit.deleteMany({ where: { accountId, month } });
+          } else if (cumulativeProfit !== undefined) {
+            const value = normalizeMoney(cumulativeProfit);
+            await tx.accountMonthlyProfit.upsert({
+              where: { accountId_month: { accountId, month } },
+              create: { accountId, month, value },
+              update: { value }
+            });
+          }
+        }
+        const assetsConfirmedAt = new Date(Math.max(Date.now(), savedAt ? Date.parse(savedAt) + 1 : 0));
+        await tx.monthlyReview.upsert({
+          where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } },
+          create: { familyId: DEFAULT_FAMILY_ID, month, assetsConfirmedAt },
+          update: { assetsConfirmedAt }
+        });
+        return readMonthlyAssets(tx, month);
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && (error.code === "P2034" || error.code === "P2002")) {
+        throw new ConflictException("该月资产已有更新，请刷新后重新核对");
+      }
+      throw error;
+    }
   }
 
   async createAccount(input: CreateAccountInput): Promise<Account> {
@@ -340,6 +418,7 @@ export class PrismaFinanceRepository implements FinanceRepository {
         purpose: input.purpose ?? inferAssetPurpose(input.type),
         ownerName: input.ownerName,
         currentValue: normalizeMoney(input.currentValue),
+        cumulativeProfit: input.cumulativeProfit == null ? null : normalizeMoney(input.cumulativeProfit),
         cashBalance: normalizeMoney(input.cashBalance ?? "0"),
         note: input.note
       }
@@ -359,9 +438,16 @@ export class PrismaFinanceRepository implements FinanceRepository {
         where: { familyId: DEFAULT_FAMILY_ID },
         orderBy: { date: "asc" }
       }),
-      this.prisma.account.findMany({ where: { familyId: DEFAULT_FAMILY_ID, deletedAt: null } })
+      this.prisma.account.findMany({
+        where: { familyId: DEFAULT_FAMILY_ID, OR: [{ deletedAt: null }, { convertedAssets: { some: {} } }] }
+      })
     ]);
-    const liveIds = new Set(accounts.map((account) => account.id));
+    const activeAccounts = accounts.filter((account) => !account.deletedAt);
+    const liveIds = new Set(activeAccounts.map((account) => account.id));
+    const sourceByAsset = new Map(accounts.filter((account) => account.legacyPortfolioId)
+      .map((account) => [account.id, account.legacyPortfolioId!]));
+    const archivedPortfolios = new Set(accounts.filter((account) => account.deletedAt).map((account) => account.id));
+    const usePortfolioTotal = new Set<string>();
     const dates = [...new Set(snapshots.map((snapshot) => formatDate(snapshot.date)))];
     const latestCentsByAccount = new Map<string, number>();
     const points: AssetTrendPoint[] = [];
@@ -369,12 +455,15 @@ export class PrismaFinanceRepository implements FinanceRepository {
     for (const date of dates) {
       while (cursor < snapshots.length && formatDate(snapshots[cursor]!.date) === date) {
         const snapshot = snapshots[cursor]!;
+        if (archivedPortfolios.has(snapshot.accountId)) usePortfolioTotal.add(snapshot.accountId);
+        const source = sourceByAsset.get(snapshot.accountId);
+        if (source) usePortfolioTotal.delete(source);
         latestCentsByAccount.set(snapshot.accountId, moneyToCents(decimalToMoney(snapshot.value)));
         cursor += 1;
       }
       let totalCents = 0;
       for (const [accountId, cents] of latestCentsByAccount) {
-        if (liveIds.has(accountId)) {
+        if (usePortfolioTotal.has(accountId) || (liveIds.has(accountId) && !usePortfolioTotal.has(sourceByAsset.get(accountId) ?? ""))) {
           totalCents += cents;
         }
       }
@@ -383,7 +472,7 @@ export class PrismaFinanceRepository implements FinanceRepository {
     // Always anchor the series to today's live total so the chart matches the
     // dashboard metric, even for accounts created before snapshotting existed.
     const today = formatDate(startOfTodayUtc());
-    const currentCents = accounts.reduce(
+    const currentCents = activeAccounts.reduce(
       (sum, account) => sum + moneyToCents(decimalToMoney(account.currentValue)),
       0
     );
@@ -402,6 +491,14 @@ export class PrismaFinanceRepository implements FinanceRepository {
     cashBalance: MoneyAmount,
     date = startOfTodayUtc()
   ): Promise<void> {
+    const month = formatDate(date).slice(0, 7);
+    if (date.getTime() === monthSnapshotDate(month).getTime()) {
+      const review = await this.prisma.monthlyReview.findUnique({
+        where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } },
+        select: { assetsConfirmedAt: true }
+      });
+      if (review?.assetsConfirmedAt) return;
+    }
     await this.prisma.accountSnapshot.upsert({
       where: { accountId_date: { accountId, date } },
       create: {
@@ -428,6 +525,23 @@ export class PrismaFinanceRepository implements FinanceRepository {
       orderBy: [{ date: "asc" }, { createdAt: "asc" }]
     });
     return transactions.map(mapTransaction);
+  }
+
+  async listMonthlyCategoryExpenses(endMonth: string): Promise<MonthlyCategoryExpense[]> {
+    await this.ensureBaseData();
+    const end = nextMonthStart(endMonth);
+    const start = new Date(end);
+    start.setUTCFullYear(start.getUTCFullYear() - 1);
+    return this.prisma.$queryRaw<MonthlyCategoryExpense[]>`
+      SELECT to_char(t.date, 'YYYY-MM') AS month, t."memberName",
+             COALESCE(c.name, t."categoryName") AS "categoryName", SUM(t.amount)::text AS amount
+      FROM "FinanceTransaction" t
+      LEFT JOIN "Category" c ON c.id = t."categoryId" AND c."familyId" = t."familyId"
+      WHERE t."familyId" = ${DEFAULT_FAMILY_ID} AND t."deletedAt" IS NULL AND t.kind = 'expense'
+        AND t.date >= ${start} AND t.date < ${end}
+      GROUP BY 1, 2, 3
+      ORDER BY 1, 2, 3
+    `;
   }
 
   async listTransactionsPage(filter: import("@family-finance/shared").TransactionPageFilter) {
@@ -694,7 +808,12 @@ export class PrismaFinanceRepository implements FinanceRepository {
         type: normalizeLegacyAccountType(input.type),
         purpose: input.purpose ?? inferAssetPurpose(input.type),
         ownerName: input.ownerName,
-        ...(correctHistoricalSnapshot ? {} : { currentValue, cashBalance }),
+        ...(correctHistoricalSnapshot ? {} : {
+          currentValue, cashBalance,
+          ...(input.cumulativeProfit === undefined ? {} : {
+            cumulativeProfit: input.cumulativeProfit === null ? null : normalizeMoney(input.cumulativeProfit)
+          })
+        }),
         note: input.note ?? null
       }
     });
@@ -723,14 +842,24 @@ export class PrismaFinanceRepository implements FinanceRepository {
 
   async snapshotAllAccounts(month?: string): Promise<{ date: string; count: number }> {
     await this.ensureBaseData();
+    if (month) {
+      if (!isCurrentMonth(month)) throw new BadRequestException("请在对应月份录入或更正资产余额");
+      const recorded = await this.getMonthlyAssets(month);
+      const date = formatDate(monthSnapshotDate(month));
+      if (recorded.savedAt) return { date, count: recorded.accounts.filter(({ balance }) => balance !== null).length };
+      const accounts = await this.listAccounts();
+      if (!accounts.length) return { date, count: 0 };
+      const result = await this.saveMonthlyAssets({
+        month,
+        savedAt: null,
+        balances: accounts.map(({ id, currentValue }) => ({ accountId: id, value: currentValue }))
+      });
+      return { date, count: result.accounts.length };
+    }
     const accounts = await this.prisma.account.findMany({
-      where: {
-        familyId: DEFAULT_FAMILY_ID,
-        deletedAt: null,
-        ...(month ? { createdAt: { lt: nextMonthStart(month) } } : {})
-      }
+      where: { familyId: DEFAULT_FAMILY_ID, deletedAt: null }
     });
-    const date = month ? monthSnapshotDate(month) : startOfTodayUtc();
+    const date = startOfTodayUtc();
     await Promise.all(
       accounts.map((account) => this.snapshotAccount(
         account.id,
@@ -739,13 +868,6 @@ export class PrismaFinanceRepository implements FinanceRepository {
         date
       ))
     );
-    if (month) {
-      await this.prisma.monthlyReview.upsert({
-        where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } },
-        create: { familyId: DEFAULT_FAMILY_ID, month, assetsConfirmedAt: new Date() },
-        update: { assetsConfirmedAt: new Date() }
-      });
-    }
     return { date: formatDate(date), count: accounts.length };
   }
 
@@ -769,7 +891,9 @@ export class PrismaFinanceRepository implements FinanceRepository {
     }
     const [snapshots, accounts] = await Promise.all([
       this.prisma.accountSnapshot.findMany({ where, orderBy: { date: "asc" } }),
-      this.prisma.account.findMany({ where: { familyId: DEFAULT_FAMILY_ID, deletedAt: null } })
+      this.prisma.account.findMany({
+        where: { familyId: DEFAULT_FAMILY_ID, OR: [{ deletedAt: null }, { convertedAssets: { some: {} } }] }
+      })
     ]);
     const accountById = new Map(accounts.map((a) => [a.id, a]));
     return snapshots
@@ -1009,16 +1133,17 @@ export class PrismaFinanceRepository implements FinanceRepository {
           create: { familyId: DEFAULT_FAMILY_ID, holdingId: id, month, marketValue, investedAmount },
           update: { marketValue, investedAmount, confirmedAt: new Date() }
         });
-        await syncHistoricalInvestmentAccountValue(tx, previous.accountId, month);
+        const recordedAsset = await syncHistoricalInvestmentAccountValue(tx, previous.accountId, month);
+        const assetsConfirmedAt = recordedAsset ? new Date() : undefined;
         await tx.monthlyReview.upsert({
           where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } },
           create: {
             familyId: DEFAULT_FAMILY_ID,
             month,
             investmentsConfirmedAt: new Date(),
-            assetsConfirmedAt: new Date()
+            assetsConfirmedAt
           },
-          update: { investmentsConfirmedAt: new Date(), assetsConfirmedAt: new Date() }
+          update: { investmentsConfirmedAt: new Date(), assetsConfirmedAt }
         });
       }
       if (!correctHistoricalSnapshot) {
@@ -1083,16 +1208,17 @@ export class PrismaFinanceRepository implements FinanceRepository {
         create: { familyId: DEFAULT_FAMILY_ID, holdingId: id, month: month!, marketValue, investedAmount },
         update: { marketValue, investedAmount, confirmedAt: new Date() }
       });
-      await syncHistoricalInvestmentAccountValue(tx, previous.accountId, month!);
+      const recordedAsset = await syncHistoricalInvestmentAccountValue(tx, previous.accountId, month!);
+      const assetsConfirmedAt = recordedAsset ? new Date() : undefined;
       await tx.monthlyReview.upsert({
         where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month: month! } },
         create: {
           familyId: DEFAULT_FAMILY_ID,
           month: month!,
           investmentsConfirmedAt: new Date(),
-          assetsConfirmedAt: new Date()
+          assetsConfirmedAt
         },
-        update: { investmentsConfirmedAt: new Date(), assetsConfirmedAt: new Date() }
+        update: { investmentsConfirmedAt: new Date(), assetsConfirmedAt }
       });
       return {
         ...mapHolding(previous),
@@ -1427,10 +1553,11 @@ export class PrismaFinanceRepository implements FinanceRepository {
     const review = await this.prisma.monthlyReview.findUnique({
       where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } }
     });
+    const assets = review?.assetsConfirmedAt ? (await this.getMonthlyAssets(month)).total !== null : false;
     return {
       month,
       spending: Boolean(review?.spendingConfirmedAt),
-      assets: Boolean(review?.assetsConfirmedAt),
+      assets,
       liabilities: Boolean(review?.liabilitiesConfirmedAt),
       investments: Boolean(review?.investmentsConfirmedAt),
       income: Boolean(review?.incomeConfirmedAt),
@@ -1671,7 +1798,7 @@ export class PrismaFinanceRepository implements FinanceRepository {
     const lastMonth = `${year}-12`;
     const firstDate = monthSnapshotDate(previousDecember);
     const lastDate = monthSnapshotDate(lastMonth);
-    const [assetSnapshots, liabilitySnapshots, investmentSnapshots, reviews] = await Promise.all([
+    const [assetSnapshots, liabilitySnapshots, investmentSnapshots, accountProfits, reviews] = await Promise.all([
       this.prisma.accountSnapshot.findMany({
         where: { familyId: DEFAULT_FAMILY_ID, date: { gte: firstDate, lte: lastDate } }
       }),
@@ -1680,6 +1807,9 @@ export class PrismaFinanceRepository implements FinanceRepository {
       }),
       this.prisma.investmentSnapshot.findMany({
         where: { familyId: DEFAULT_FAMILY_ID, month: { gte: previousDecember, lte: lastMonth } }
+      }),
+      this.prisma.accountMonthlyProfit.findMany({
+        where: { account: { familyId: DEFAULT_FAMILY_ID }, month: { gte: previousDecember, lte: lastMonth } }
       }),
       this.prisma.monthlyReview.findMany({
         where: { familyId: DEFAULT_FAMILY_ID, month: { gte: previousDecember, lte: lastMonth } }
@@ -1693,6 +1823,7 @@ export class PrismaFinanceRepository implements FinanceRepository {
       const monthAssets = assetSnapshots.filter((snapshot) => formatDate(snapshot.date) === formatDate(monthSnapshotDate(month)));
       const monthLiabilities = liabilitySnapshots.filter((snapshot) => snapshot.month === month);
       const monthInvestments = investmentSnapshots.filter((snapshot) => snapshot.month === month);
+      const monthProfits = accountProfits.filter((snapshot) => snapshot.month === month);
       const assetsAvailable = Boolean(review?.assetsConfirmedAt) || (month === previousDecember && monthAssets.length > 0);
       const liabilitiesAvailable = Boolean(review?.liabilitiesConfirmedAt) || (month === previousDecember && monthLiabilities.length > 0);
       const investmentsAvailable = Boolean(review?.investmentsConfirmedAt) || (month === previousDecember && monthInvestments.length > 0);
@@ -1717,6 +1848,7 @@ export class PrismaFinanceRepository implements FinanceRepository {
         ...(assetsAvailable ? { totalAssets } : {}),
         ...(liabilitiesAvailable ? { totalLiabilities } : {}),
         ...(assetsAvailable && liabilitiesAvailable ? { netAssets: subtractMoney(totalAssets, totalLiabilities) } : {}),
+        ...(monthProfits.length ? { assetCumulativeProfit: sumMoney(monthProfits.map(({ value }) => decimalToMoney(value))) } : {}),
         ...(investmentsAvailable ? {
           investmentMarketValue,
           investmentProfit: subtractMoney(investmentMarketValue, investmentInvested)
@@ -1782,15 +1914,6 @@ export class PrismaFinanceRepository implements FinanceRepository {
         });
       }
 
-      const investmentAccountIds = await tx.investmentHolding.findMany({
-        where: { familyId: DEFAULT_FAMILY_ID },
-        distinct: ["accountId"],
-        select: { accountId: true }
-      });
-      for (const { accountId } of investmentAccountIds) {
-        await syncInvestmentAccountValue(tx, accountId);
-      }
-
       const categoryCount = await tx.category.count({ where: { familyId: DEFAULT_FAMILY_ID } });
       if (categoryCount === 0) {
         await tx.category.createMany({
@@ -1852,6 +1975,7 @@ function mapAccount(account: DbAccount): Account {
     purpose: account.purpose ?? inferAssetPurpose(account.type),
     ownerName: account.ownerName,
     currentValue: decimalToMoney(account.currentValue),
+    ...(account.cumulativeProfit == null ? {} : { cumulativeProfit: decimalToMoney(account.cumulativeProfit) }),
     cashBalance: optionalDecimalToMoney(account.cashBalance),
     note: account.note ?? undefined,
     createdAt: account.createdAt.toISOString(),
@@ -2048,6 +2172,81 @@ function normalizeLegacyAccountType(type: string): string {
   }[type] ?? type;
 }
 
+async function readMonthlyAssets(tx: Prisma.TransactionClient, month: string): Promise<MonthlyAssets> {
+  const [result] = await readMonthlyAssetMonths(tx, [month]);
+  return result!;
+}
+
+async function readMonthlyAssetMonths(tx: Prisma.TransactionClient, months: string[]): Promise<MonthlyAssets[]> {
+  const periods = months.map((month) => ({
+    month,
+    end: new Date(`${formatDate(nextMonthStart(month))}T00:00:00+08:00`),
+    date: monthSnapshotDate(month),
+    previousDate: monthSnapshotDate(previousMonth(month))
+  }));
+  const firstEnd = periods[0]!.end;
+  const lastEnd = periods.at(-1)!.end;
+  const dates = periods.map(({ date }) => date);
+  const [reviews, accounts] = await Promise.all([
+    tx.monthlyReview.findMany({
+      where: { familyId: DEFAULT_FAMILY_ID, month: { in: months } },
+      select: { month: true, assetsConfirmedAt: true }
+    }),
+    tx.account.findMany({
+      where: {
+        familyId: DEFAULT_FAMILY_ID,
+        OR: [
+          { createdAt: { lt: lastEnd }, OR: [{ deletedAt: null }, { deletedAt: { gte: firstEnd } }] },
+          { snapshots: { some: { date: { in: dates } } } },
+          { monthlyProfits: { some: { month: { in: months } } } }
+        ]
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true, name: true, ownerName: true, createdAt: true, deletedAt: true, legacyPortfolioId: true,
+        _count: { select: { convertedAssets: true } },
+        snapshots: { where: { date: { in: [periods[0]!.previousDate, ...dates] } }, select: { date: true, value: true } },
+        monthlyProfits: { where: { month: { in: months } }, select: { month: true, value: true } }
+      }
+    })
+  ]);
+  const savedAtByMonth = new Map(reviews.map(({ month, assetsConfirmedAt }) => [month, assetsConfirmedAt]));
+  const accountsWithValues = accounts.map(({ snapshots, monthlyProfits, ...account }) => ({
+    ...account,
+    values: new Map(snapshots.map(({ date, value }) => [date.getTime(), decimalToMoney(value)])),
+    profits: new Map(monthlyProfits.map(({ month, value }) => [month, decimalToMoney(value)]))
+  }));
+  return periods.map(({ month, end, date, previousDate }) => {
+    const savedAt = savedAtByMonth.get(month) ?? null;
+    const rows = accountsWithValues.flatMap(({ id, name, ownerName, createdAt, deletedAt, legacyPortfolioId, _count, values, profits }) => {
+      const value = values.get(date.getTime());
+      const cumulativeProfit = profits.get(month);
+      const recordable = value !== undefined || (!_count?.convertedAssets && createdAt < end && (!deletedAt || deletedAt >= end));
+      if (!recordable && cumulativeProfit === undefined) return [];
+      const counted = recordable && savedAt !== null && (createdAt <= savedAt || (legacyPortfolioId != null && value !== undefined));
+      return [{
+        counted,
+        account: {
+          id, name, ownerName,
+          balance: !savedAt || counted ? value ?? null : null,
+          previousBalance: values.get(previousDate.getTime()) ?? null,
+          cumulativeProfit,
+          recordable
+        }
+      }];
+    });
+    const recorded = rows.filter(({ counted }) => counted).map(({ account }) => account.balance);
+    const profits = rows.flatMap(({ account }) => account.cumulativeProfit === undefined ? [] : [account.cumulativeProfit]);
+    return {
+      month,
+      savedAt: savedAt?.toISOString() ?? null,
+      total: recorded.length && recorded.every((value) => value !== null) ? sumMoney(recorded) : null,
+      ...(profits.length ? { cumulativeProfit: sumMoney(profits) } : {}),
+      accounts: rows.map(({ account }) => account)
+    };
+  });
+}
+
 async function syncInvestmentAccountValue(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
   const [aggregate, account] = await Promise.all([
     tx.investmentHolding.aggregate({
@@ -2070,9 +2269,14 @@ async function syncInvestmentAccountValue(tx: Prisma.TransactionClient, accountI
 async function syncHistoricalInvestmentAccountValue(
   tx: Prisma.TransactionClient,
   accountId: string,
-  month: string,
-  cashBalance?: MoneyAmount
-): Promise<void> {
+  month: string
+): Promise<boolean> {
+  const date = monthSnapshotDate(month);
+  const existingSnapshot = await tx.accountSnapshot.findUnique({
+    where: { accountId_date: { accountId, date } },
+    select: { id: true }
+  });
+  if (existingSnapshot) return false;
   const holdings = await tx.investmentHolding.findMany({
     where: {
       familyId: DEFAULT_FAMILY_ID,
@@ -2080,7 +2284,7 @@ async function syncHistoricalInvestmentAccountValue(
       deletedAt: null,
       createdAt: { lt: nextMonthStart(month) }
     },
-    select: { id: true, marketValue: true }
+    select: { id: true }
   });
   const snapshots = await tx.investmentSnapshot.findMany({
     where: {
@@ -2090,35 +2294,20 @@ async function syncHistoricalInvestmentAccountValue(
     },
     select: { holdingId: true, marketValue: true }
   });
-  const marketValueByHolding = new Map(snapshots.map((snapshot) => [snapshot.holdingId, snapshot.marketValue]));
-  const totalCents = holdings.reduce(
-    (sum, holding) => sum + moneyToCents(decimalToMoney(marketValueByHolding.get(holding.id) ?? holding.marketValue)),
-    0
-  );
-  const date = monthSnapshotDate(month);
-  const existingSnapshot = cashBalance === undefined
-    ? await tx.accountSnapshot.findUnique({
-      where: { accountId_date: { accountId, date } },
-      select: { cashBalance: true }
-    })
-    : undefined;
-  const resolvedCashBalance = normalizeMoney(
-    cashBalance ?? existingSnapshot?.cashBalance?.toString() ?? "0"
-  );
+  if (snapshots.length !== holdings.length || !snapshots.length) return false;
+  const value = sumMoney(snapshots.map((snapshot) => decimalToMoney(snapshot.marketValue)));
   await tx.accountSnapshot.upsert({
     where: { accountId_date: { accountId, date } },
     create: {
       familyId: DEFAULT_FAMILY_ID,
       accountId,
       date,
-      value: centsToMoney(totalCents + moneyToCents(resolvedCashBalance)),
-      cashBalance: resolvedCashBalance
+      value,
+      cashBalance: "0.00"
     },
-    update: {
-      value: centsToMoney(totalCents + moneyToCents(resolvedCashBalance)),
-      cashBalance: resolvedCashBalance
-    }
+    update: {}
   });
+  return true;
 }
 
 function decimalToMoney(value: Prisma.Decimal): MoneyAmount {
@@ -2214,7 +2403,7 @@ function nextMonthStart(month: string): Date {
   return monthDateWhere(month).date.lt;
 }
 
-function isCurrentMonth(month: string, now = new Date()): boolean {
+function currentFinanceMonth(now = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
@@ -2222,7 +2411,11 @@ function isCurrentMonth(month: string, now = new Date()): boolean {
   }).formatToParts(now);
   const year = parts.find((part) => part.type === "year")?.value;
   const monthNumber = parts.find((part) => part.type === "month")?.value;
-  return month === `${year}-${monthNumber}`;
+  return `${year}-${monthNumber}`;
+}
+
+function isCurrentMonth(month: string, now = new Date()): boolean {
+  return month === currentFinanceMonth(now);
 }
 
 function monthSnapshotDate(month: string): Date {

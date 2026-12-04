@@ -18,6 +18,7 @@
     "prisma:migrate": "prisma migrate dev --schema prisma/schema.prisma",
     "prisma:push": "prisma db push --schema prisma/schema.prisma",
     "auth:create-user": "tsx src/scripts/create-initial-user.ts",
+    "finance:split-investments": "tsx src/scripts/split-investment-assets.ts",
     "finance:reclassify": "tsx src/scripts/reclassify-expenses.ts",
     "finance:reset-data": "tsx src/scripts/reset-finance-data.ts"
   },

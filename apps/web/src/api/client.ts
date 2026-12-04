@@ -9,6 +9,7 @@ import type {
   CalendarView,
   DashboardSummary,
   FamilyMemberInfo,
+  MonthlyCategoryExpense,
   FinanceTransaction,
   FinancialSafetyData,
   FinancialSafetySettings,
@@ -34,10 +35,6 @@ import type {
   ImportTransactionsResult,
   TransactionPage,
   ImportTransactionItem,
-  InvestmentHolding,
-  InvestmentHoldingProfileInput,
-  InvestmentRedemptionInput,
-  InvestmentValuationInput,
   Liability,
   LiabilityRepaymentRecord,
   MortgageRecord,
@@ -47,10 +44,12 @@ import type {
   ConfirmMortgageMonthlyRepaymentInput,
   MortgageProvidentFundParticipant,
   MonthlyReviewStatus,
+  MonthlyAssets,
+  MonthlyAssetHistoryPeriod,
   MonthlyReviewAction,
   MonthlyReviewContent,
   MonthlyReviewDetail,
-  MonthlySnapshotData,
+  SaveMonthlyAssetsInput,
   RecurringCashflow,
   YearlyReportData
 } from "@family-finance/shared";
@@ -125,7 +124,7 @@ export interface AppData {
   categoryMappings: CategoryMapping[];
   accounts: Account[];
   transactions: FinanceTransaction[];
-  investments: InvestmentHolding[];
+  expenseTrend: MonthlyCategoryExpense[];
   liabilities: Liability[];
   monthlyReview: MonthlyReviewStatus;
   monthlyReviewDetail: MonthlyReviewDetail;
@@ -136,22 +135,26 @@ export async function loadAppData(
   month: string,
   options: {
     includeTransactions?: boolean;
+    includeExpenseTrend?: boolean;
     includeMonthlyReviewDetail?: boolean;
     includeFinancialSafety?: boolean;
+    useLiveAccounts?: boolean;
   } = {}
 ): Promise<AppData> {
-  const [summary, familyMembers, accountTypes, categories, categoryMappings, accounts, transactions, investments, liabilities, monthlyReview, monthlyReviewDetail, financialSafety] =
+  const [summary, familyMembers, accountTypes, categories, categoryMappings, accounts, transactions, expenseTrend, liabilities, monthlyReview, monthlyReviewDetail, financialSafety] =
     await Promise.all([
       getJson<DashboardSummary>(`/dashboard/summary?month=${month}`),
       getJson<FamilyMemberInfo[]>("/family-members"),
       getJson<AccountTypeOption[]>("/account-types"),
       getJson<Category[]>("/categories"),
       getJson<CategoryMapping[]>("/category-mappings"),
-      getJson<Account[]>(`/accounts?month=${month}`),
+      getJson<Account[]>(options.useLiveAccounts ? "/accounts" : `/accounts?month=${month}`),
       options.includeTransactions === false
         ? Promise.resolve([] as FinanceTransaction[])
         : getJson<FinanceTransaction[]>(`/transactions?month=${month}`),
-      getJson<InvestmentHolding[]>(`/investments?month=${month}`),
+      options.includeExpenseTrend
+        ? getJson<MonthlyCategoryExpense[]>(`/transactions/expense-trend?month=${month}`)
+        : [],
       getJson<Liability[]>(`/liabilities?month=${month}`),
       getJson<MonthlyReviewStatus>(`/monthly-review?month=${month}`),
       options.includeMonthlyReviewDetail
@@ -171,7 +174,7 @@ export async function loadAppData(
     categoryMappings,
     accounts,
     transactions,
-    investments,
+    expenseTrend,
     liabilities,
     monthlyReview,
     monthlyReviewDetail,
@@ -431,19 +434,20 @@ export async function updateAccount(id: string, input: UpdateAccountInput, month
   return patchJson(`/accounts/${id}${query}`, input);
 }
 
-export async function snapshotAllAccounts(month: string): Promise<{ date: string; count: number }> {
-  return postJson("/accounts/snapshots", { month });
+export async function getMonthlyAssets(month: string): Promise<MonthlyAssets> {
+  return getJson(`/accounts/monthly?month=${encodeURIComponent(month)}`);
+}
+
+export async function getMonthlyAssetHistory(end: string, period: MonthlyAssetHistoryPeriod): Promise<MonthlyAssets[]> {
+  return getJson(`/accounts/monthly/history?end=${encodeURIComponent(end)}&period=${period}`);
+}
+
+export async function saveMonthlyAssets(input: SaveMonthlyAssetsInput): Promise<MonthlyAssets> {
+  return postJson("/accounts/monthly", input);
 }
 
 export async function snapshotAllLiabilities(month: string): Promise<{ month: string; count: number }> {
   return postJson("/liabilities/snapshots", { month });
-}
-
-export async function snapshotAllInvestments(
-  month: string,
-  redemptions: InvestmentRedemptionInput[] = []
-): Promise<{ month: string; count: number }> {
-  return postJson("/investments/snapshots", { month, redemptions });
 }
 
 export async function confirmMonthlySpending(month: string): Promise<MonthlyReviewStatus> {
@@ -495,10 +499,6 @@ export async function deleteMonthlyReviewAction(id: string): Promise<void> {
   return del(`/monthly-review/actions/${id}`);
 }
 
-export async function getMonthlySnapshot(month: string): Promise<MonthlySnapshotData> {
-  return getJson(`/monthly-snapshots?month=${encodeURIComponent(month)}`);
-}
-
 export async function getYearlyReport(year: string): Promise<YearlyReportData> {
   return getJson(`/reports/yearly?year=${encodeURIComponent(year)}`);
 }
@@ -540,39 +540,6 @@ export async function deleteCalendarEvent(id: string): Promise<void> {
 
 export async function deleteAccount(id: string): Promise<void> {
   return del(`/accounts/${id}`);
-}
-
-export async function createInvestment(input: Omit<InvestmentHolding, "id">): Promise<InvestmentHolding> {
-  return postJson("/investments", input);
-}
-
-export async function updateInvestment(
-  id: string,
-  input: Omit<InvestmentHolding, "id">,
-  month?: string
-): Promise<InvestmentHolding> {
-  const query = month ? `?month=${encodeURIComponent(month)}` : "";
-  return patchJson(`/investments/${id}${query}`, input);
-}
-
-export async function updateInvestmentProfile(
-  id: string,
-  input: InvestmentHoldingProfileInput
-): Promise<InvestmentHolding> {
-  return patchJson(`/investments/${id}/profile`, input);
-}
-
-export async function updateInvestmentValuation(
-  id: string,
-  input: InvestmentValuationInput,
-  month?: string
-): Promise<InvestmentHolding> {
-  const query = month ? `?month=${encodeURIComponent(month)}` : "";
-  return patchJson(`/investments/${id}/valuation${query}`, input);
-}
-
-export async function deleteInvestment(id: string): Promise<void> {
-  return del(`/investments/${id}`);
 }
 
 export async function createLiability(input: LiabilityInput): Promise<Liability> {

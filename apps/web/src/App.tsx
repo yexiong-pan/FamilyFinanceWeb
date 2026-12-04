@@ -37,16 +37,13 @@ import type {
   DashboardSummary,
   FamilyMemberInfo,
   FinanceTransaction,
-  InvestmentHolding,
-  InvestmentRedemptionInput,
   Liability,
   LiabilityRepaymentRecord,
   MortgageCashflow,
-  MonthlySnapshotData,
   TransactionPage,
   YearlyReportData
 } from "@family-finance/shared";
-import { formatMoney } from "@family-finance/shared";
+import { formatMoney, monthlyAssetAmountPattern } from "@family-finance/shared";
 import {
   Alert,
   App as AntApp,
@@ -83,6 +80,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import Modal from "antd/es/modal";
 import { Column, Line, Pie } from "./LazyCharts";
+import { ExpenseCategoryTrend } from "./ExpenseCategoryTrend";
 import { TodayTodoButton } from "./TodayTodoButton";
 import dayjs, { type Dayjs } from "dayjs";
 import { lazy, Suspense, type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -96,7 +94,6 @@ import {
   createAccountType,
   createCategory,
   createCategoryMapping,
-  createInvestment,
   createLiability,
   createMember,
   createTransaction,
@@ -106,12 +103,10 @@ import {
   deleteAccountType,
   deleteCategory,
   deleteCategoryMapping,
-  deleteInvestment,
   deleteLiability,
   deleteLiabilityRepayment,
   deleteMember,
   deleteTransaction,
-  getMonthlySnapshot,
   getLiabilityRepayments,
   getTransactionPage,
   getYearlyReport,
@@ -121,14 +116,10 @@ import {
   repayLiability,
   updateAccount,
   updateAccountType,
-  snapshotAllAccounts,
-  snapshotAllInvestments,
   snapshotAllLiabilities,
   updateCategory,
   updateCategoryMapping,
   updateAuthProfile,
-  updateInvestmentProfile,
-  updateInvestmentValuation,
   updateLiability,
   updateMember,
   updateTransaction,
@@ -137,7 +128,6 @@ import {
 import { buildMonthlyReportViewModel } from "./data/view-model";
 import {
   buildAnnualCashflowTrend,
-  buildAssetAllocation,
   buildLiabilityProgress,
   buildNetWorthTrend
 } from "./data/financial-charts";
@@ -153,19 +143,13 @@ import {
   writeCashflowFilters
 } from "./data/cashflow-route";
 import { buildIncomeView } from "./data/income";
-import {
-  buildInvestmentAmountsFromProfit,
-  buildInvestmentRedemptionInputs,
-  investmentCostValue,
-  investmentReturnRateValue
-} from "./data/investment";
 import { buildCategoryChangeInput } from "./data/transaction-edit";
 import { type ParsedBill, parseAlipayBill, parseWechatWorkbook, summarizeBill } from "./data/alipay-import";
 import { applySavedCategoryMappings } from "./data/import-mapping";
 import { buildMobileTransactionCard } from "./data/mobile";
 import { buildTransactionPageQuery, countActiveCashflowFilters } from "./data/cashflow-page";
-import { buildLiabilityCoverage, financialMetricValue, snapshotComparisonRows, yearlySnapshotLabel } from "./data/financial-status";
-import { buildAssetInsights, buildInvestmentInsights, buildLiabilityRisk } from "./data/financial-insights";
+import { buildLiabilityCoverage, financialMetricValue, yearlySnapshotLabel } from "./data/financial-status";
+import { buildLiabilityRisk } from "./data/financial-insights";
 import {
   type AppRoute,
   type CalendarTabKey,
@@ -183,8 +167,9 @@ import {
   urlForRoute
 } from "./navigation";
 import { accountTypeOptionsFromSettings, getAccountTypeMeta } from "./accountTypes";
-import { assetPurposeOptions, renderAssetPurpose } from "./assetPurpose";
+import { assetPurposeOptions } from "./assetPurpose";
 import { RatioProgress } from "./RatioProgress";
+import { MonthlyAssetComparison, MonthlyAssetEntry } from "./AssetCheckup";
 import { FinancialSafetyPage } from "./FinancialSafetyPage";
 import { MortgagePage } from "./MortgagePage";
 import { MonthlyReviewPanel } from "./MonthlyReviewPanel";
@@ -263,7 +248,7 @@ const emptyData: AppData = {
   categoryMappings: [],
   accounts: [],
   transactions: [],
-  investments: [],
+  expenseTrend: [],
   liabilities: [],
   monthlyReview: {
     month: dayjs().format("YYYY-MM"),
@@ -353,6 +338,8 @@ function AppShell() {
   const [quickScheduleOpen, setQuickScheduleOpen] = useState(false);
   const [healthDataVersion, setHealthDataVersion] = useState(0);
   const [headerDataVersion, setHeaderDataVersion] = useState(0);
+  const [assetSaveVersion, setAssetSaveVersion] = useState(0);
+  const loadRequest = useRef(0);
   const [siderCollapsed, setSiderCollapsed] = useState(
     () => window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true"
   );
@@ -400,29 +387,36 @@ function AppShell() {
   const includeTransactions = (
     activeRoute.page === "report" && activeRoute.tab === "monthly"
   ) || ((activeRoute.page === "spending" || activeRoute.page === "income") && activeRoute.tab === "summary");
+  const includeExpenseTrend = activeRoute.page === "spending" && activeRoute.tab === "trend";
   const includeMonthlyReviewDetail = activeRoute.page === "report" && activeRoute.tab === "monthly";
   const includeFinancialSafety = includeMonthlyReviewDetail
     || (activeRoute.page === "checkup" && activeRoute.tab === "safety");
+  const useLiveAccounts = activeRoute.page === "checkup" && activeRoute.tab === "assets";
   const reload = useCallback(async () => {
+    const request = ++loadRequest.current;
     setLoading(true);
     setError(null);
     try {
-      setData(await loadAppData(monthKey, {
+      const result = await loadAppData(monthKey, {
         includeTransactions,
+        includeExpenseTrend,
         includeMonthlyReviewDetail,
-        includeFinancialSafety
-      }));
+        includeFinancialSafety,
+        useLiveAccounts
+      });
+      if (request !== loadRequest.current) return;
+      setData(result);
       setHeaderDataVersion((value) => value + 1);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "加载失败");
+      if (request === loadRequest.current) setError(caught instanceof Error ? caught.message : "加载失败");
     } finally {
-      setLoading(false);
+      if (request === loadRequest.current) setLoading(false);
     }
-  }, [includeFinancialSafety, includeMonthlyReviewDetail, includeTransactions, monthKey]);
+  }, [includeExpenseTrend, includeFinancialSafety, includeMonthlyReviewDetail, includeTransactions, monthKey, useLiveAccounts]);
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, assetSaveVersion]);
 
   const submit = useCallback(
     async <T,>(
@@ -579,7 +573,7 @@ function AppShell() {
           />
         </Sider>
         <Layout>
-          <Header className="app-header">
+          <Header className={activePage === "checkup" ? "app-header app-header--checkup" : "app-header"}>
             <Title level={screens.md ? 4 : 5} className="page-title">
               {pageTitle(activePage)}
             </Title>
@@ -593,6 +587,7 @@ function AppShell() {
                   onClick={() => changePeriodBy(-1)}
                 />
                 <DatePicker
+                  aria-label={activePage === "checkup" ? "盘点月份" : undefined}
                   inputReadOnly
                   picker={isYearView ? "year" : "month"}
                   format={isYearView ? "YYYY年" : "YYYY年M月"}
@@ -718,6 +713,8 @@ function AppShell() {
                 <CheckupPage
                   {...commonProps}
                   tab={activeRoute.tab}
+                  dataVersion={headerDataVersion}
+                  onAssetsSaved={() => setAssetSaveVersion((version) => version + 1)}
                   onTabChange={(tab) => navigateToRoute({ page: "checkup", tab })}
                 />
               ) : null}
@@ -937,12 +934,6 @@ function MonthlyReportPage({
       label: "负债情况",
       complete: data.monthlyReview.liabilities,
       route: routeForMonthlyReview("liabilities")
-    },
-    {
-      key: "investments",
-      label: "投资持仓",
-      complete: data.monthlyReview.investments,
-      route: routeForMonthlyReview("investments")
     }
   ];
   const nextIncomplete = completionItems.find((item) => !item.complete);
@@ -968,6 +959,11 @@ function MonthlyReportPage({
     + Number(hasIncompleteLiabilitiesWarning);
   const assetState = [
     {
+      title: "总资产",
+      value: financialMetricValue(data.summary.totalAssets, data.monthlyReview.assets),
+      tone: "asset"
+    },
+    {
       title: "净资产",
       value: financialMetricValue(data.summary.netAssets, data.monthlyReview.assets && data.monthlyReview.liabilities),
       tone: "asset"
@@ -978,10 +974,9 @@ function MonthlyReportPage({
       tone: "expense"
     },
     {
-      title: "投资收益",
-      value: financialMetricValue(data.summary.investmentProfit, data.monthlyReview.investments),
-      meta: `收益率 ${(data.summary.investmentProfitRate * 100).toFixed(2)}%`,
-      tone: Number(data.summary.investmentProfit) >= 0 ? "income" : "expense"
+      title: "资产累计收益",
+      value: data.summary.assetCumulativeProfit === undefined ? "未记录" : formatMoney(data.summary.assetCumulativeProfit),
+      tone: Number(data.summary.assetCumulativeProfit ?? 0) >= 0 ? "income" : "expense"
     }
   ];
 
@@ -1067,15 +1062,14 @@ function MonthlyReportPage({
           <Card
             title="家庭资产状态"
             className="report-asset-state-card"
-            extra={<Text type="secondary">{data.monthlyReview.assets && data.monthlyReview.liabilities ? "本月已盘点" : "待保存快照"}</Text>}
+            extra={<Text type="secondary">{data.monthlyReview.assets ? "资产已记录" : "资产未记录"}</Text>}
           >
             <Row gutter={[8, 8]}>
-              {assetState.map((metric, index) => (
-                <Col xs={index === 0 ? 24 : 12} md={8} key={metric.title}>
+              {assetState.map((metric) => (
+                <Col xs={12} key={metric.title}>
                   <div className={`report-asset-state-metric is-${metric.tone}`}>
                     <Text type="secondary">{metric.title}</Text>
                     <strong>{metric.value}</strong>
-                    {metric.meta ? <small>{metric.meta}</small> : null}
                   </div>
                 </Col>
               ))}
@@ -1204,8 +1198,8 @@ function MonthlyReportPage({
         onOpenCheck={(key) => {
           if (key === "income") navigateToRoute({ page: "income", tab: "details" });
           else if (key === "spending") navigateToRoute({ page: "spending", tab: "details" });
-          else if (key === "assets" || key === "liabilities" || key === "investments") {
-            navigateToRoute({ page: "checkup", tab: key });
+          else if (key === "assets" || key === "liabilities") {
+            navigateToRoute(routeForMonthlyReview(key));
           }
         }}
       />
@@ -1266,7 +1260,6 @@ function YearlyReportPage({ year, onOpenMonth }: { year: string; onOpenMonth: (m
     && item.review.spending
     && item.review.assets
     && item.review.liabilities
-    && item.review.investments
     && item.review.review
   )).length;
   const yearEndMonth = report.summary.yearEndSnapshotMonth;
@@ -1277,7 +1270,6 @@ function YearlyReportPage({ year, onOpenMonth }: { year: string; onOpenMonth: (m
     && yearEndRow.review.spending
     && yearEndRow.review.assets
     && yearEndRow.review.liabilities
-    && yearEndRow.review.investments
     && yearEndRow.review.review
   );
   const snapshotSuffix = yearEndMonth && !yearEndMonth.endsWith("-12") ? `截至${Number(yearEndMonth.slice(5, 7))}月` : "年末";
@@ -1380,8 +1372,8 @@ function YearlyReportPage({ year, onOpenMonth }: { year: string; onOpenMonth: (m
           <Row gutter={[8, 8]}>
             {[
               { title: "净资产", value: report.summary.yearEndNetAssets, tone: "asset" },
-              { title: "投资市值", value: report.summary.yearEndInvestmentMarketValue, tone: "income" },
-              { title: "累计收益", value: report.summary.yearEndInvestmentProfit, tone: "expense" }
+              { title: "总资产", value: yearEndRow?.totalAssets, tone: "asset" },
+              { title: "资产累计收益", value: report.summary.yearEndAssetCumulativeProfit, tone: "income" }
             ].map((metric, index) => (
               <Col xs={index === 0 ? 24 : 12} md={8} key={metric.title}>
                 <div className={`report-asset-state-metric is-${metric.tone}`}>
@@ -1448,7 +1440,6 @@ function YearlyReportPage({ year, onOpenMonth }: { year: string; onOpenMonth: (m
               { label: "支出", complete: item.review.spending },
               { label: "资产", complete: item.review.assets },
               { label: "负债", complete: item.review.liabilities },
-              { label: "投资", complete: item.review.investments },
               { label: "复盘", complete: item.review.review }
             ];
             return (
@@ -1612,37 +1603,39 @@ function niceChartBound(value: number): number {
   return Math.ceil(value / magnitude) * magnitude;
 }
 
-function CheckupPage(props: PageProps & { tab: CheckupTabKey; onTabChange: (tab: CheckupTabKey) => void }) {
+function CheckupPage(props: PageProps & {
+  tab: CheckupTabKey;
+  dataVersion: number;
+  onAssetsSaved: () => void;
+  onTabChange: (tab: CheckupTabKey) => void;
+}) {
   return (
     <Space orientation="vertical" size={16} className="page-stack checkup-page">
-      <div>
-        <Title level={2} className="report-heading">{dayjs(props.monthKey).format("YYYY年M月")}财务盘点</Title>
-        <Text type="secondary">集中更新资产、负债和投资，本月数据会同步到家庭月报。</Text>
-      </div>
-      <Tabs
-        className="checkup-tabs"
-        activeKey={props.tab}
-        onChange={(key) => props.onTabChange(key as CheckupTabKey)}
-        items={[
-          { key: "assets", label: "资产", children: <AccountsPage {...props} /> },
-          {
-            key: "safety",
-            label: "资金安全",
-            children: (
-              <FinancialSafetyPage
-                data={props.data.financialSafety}
-                accounts={props.data.accounts}
-                categories={props.data.categories}
-                members={props.data.members}
-                submit={props.submit}
-              />
-            )
-          },
-          { key: "liabilities", label: "负债", children: <LiabilitiesPage {...props} /> },
-          { key: "investments", label: "投资", children: <InvestmentsPage {...props} /> },
-          { key: "history", label: "历史快照", children: <MonthlySnapshotPage {...props} /> }
-        ]}
-      />
+      <Title level={2} className="report-heading">{dayjs(props.monthKey).format("YYYY年M月")}财务盘点</Title>
+      <nav aria-label="财务盘点">
+        <Space size={8} wrap className="asset-checkup-nav">
+          {([
+            ["assets", "资产清单"],
+            ["history", "历史趋势"],
+            ["safety", "资金安全"],
+            ["liabilities", "负债"]
+          ] as const).map(([tab, label]) => (
+            <Button key={tab} type={props.tab === tab ? "primary" : "default"}
+              aria-current={props.tab === tab ? "page" : undefined}
+              onClick={() => props.onTabChange(tab)}>{label}</Button>
+          ))}
+        </Space>
+      </nav>
+      {props.tab === "assets" ? <AssetManagementPage {...props} key={props.monthKey} /> : null}
+      {props.tab === "history" ? <MonthlyAssetComparison month={props.monthKey} version={props.dataVersion} /> : null}
+      {props.tab === "safety" ? <FinancialSafetyPage
+        data={props.data.financialSafety}
+        accounts={props.data.accounts}
+        categories={props.data.categories}
+        members={props.data.members}
+        submit={props.submit}
+      /> : null}
+      {props.tab === "liabilities" ? <LiabilitiesPage {...props} /> : null}
     </Space>
   );
 }
@@ -1719,9 +1712,12 @@ function CashflowPage(props: PageProps & CashflowRouteProps & { kind: "expense" 
   }, [open, editing, form, props.currentMemberName, props.kind]);
   const cashflow = useMemo(
     () => isExpense
-      ? buildSpendingView(props.data.transactions, props.data.categories.filter((item) => item.kind === "expense"))
+      ? buildSpendingView(
+        member ? props.data.transactions.filter((item) => item.memberName === member) : props.data.transactions,
+        props.data.categories.filter((item) => item.kind === "expense")
+      )
       : buildIncomeView(props.data.transactions, props.data.categories.filter((item) => item.kind === "income")),
-    [isExpense, props.data.categories, props.data.transactions]
+    [isExpense, member, props.data.categories, props.data.transactions]
   );
   const categoryOptions = useMemo(
     () => props.data.categories
@@ -1764,11 +1760,11 @@ function CashflowPage(props: PageProps & CashflowRouteProps & { kind: "expense" 
     ]
   );
   const memberTotals = useMemo(
-    () => props.data.summary.memberBreakdown.map((item) => ({
+    () => props.data.summary.memberBreakdown.filter((item) => !isExpense || !member || item.memberName === member).map((item) => ({
       memberName: item.memberName,
       amount: props.kind === "expense" ? item.expense : item.income
     })),
-    [props.data.summary.memberBreakdown, props.kind]
+    [props.data.summary.memberBreakdown, props.kind, isExpense, member]
   );
   const detailRecords = props.view === "details" ? detailPage.items : locallyFiltered;
   const detailTotal = props.view === "details" ? detailPage.total : locallyFiltered.length;
@@ -1776,7 +1772,20 @@ function CashflowPage(props: PageProps & CashflowRouteProps & { kind: "expense" 
     ? detailPage.totalAmount
     : sumCashflowTransactions(locallyFiltered);
   const activeFilterCount = countActiveCashflowFilters(props.filters);
-  const headerTotal = props.kind === "expense" ? props.data.summary.monthlyExpense : props.data.summary.monthlyIncome;
+  const mobileDetailFilters = props.view === "details" && isMobile ? (
+    <Button aria-expanded={filtersExpanded} onClick={() => setFiltersExpanded((value) => !value)}>
+      筛选{activeFilterCount ? `（${activeFilterCount}）` : ""}
+    </Button>
+  ) : null;
+  const headerTotal = isExpense
+    ? (member ? memberTotals[0]?.amount ?? "0.00" : props.data.summary.monthlyExpense)
+    : props.data.summary.monthlyIncome;
+  const expenseMembers = Array.from(new Set([
+    ...props.data.members,
+    ...props.data.summary.memberBreakdown.map((item) => item.memberName),
+    ...props.data.expenseTrend.map((item) => item.memberName),
+    ...(member ? [member] : [])
+  ]));
 
   useEffect(() => {
     setDetailPageNumber(1);
@@ -1942,14 +1951,48 @@ function CashflowPage(props: PageProps & CashflowRouteProps & { kind: "expense" 
     }
   ];
 
+  const memberField = (
+    <Select id="expense-member-filter" aria-label="筛选支出成员" allowClear placeholder="全部成员"
+      value={member} onChange={(value) => updateFilters({ member: value || undefined })}
+      options={[{ label: "全部成员", value: "" }, ...expenseMembers.map((name) => ({ label: name, value: name }))]} />
+  );
+
+  const detailFields = props.view === "details" && (isExpense || !isMobile || filtersExpanded) ? (
+    <>
+      <Select id="cashflow-category" aria-label="筛选分类" allowClear placeholder="全部分类"
+        style={{ width: 140 }} value={category}
+        onChange={(value) => updateFilters({ category: value })} options={categoryOptions} />
+      {isExpense ? (
+        <Select aria-label="筛选支出性质" allowClear placeholder="全部支出性质" style={{ width: 140 }}
+          value={expenseNature} onChange={(value) => updateFilters({ expenseNature: value })} options={expenseNatureOptions} />
+      ) : null}
+      {isExpense ? memberField : (
+        <Select allowClear placeholder="全部成员" style={{ minWidth: 120 }} value={member}
+          onChange={(value) => updateFilters({ member: value })}
+          options={props.data.members.map((item) => ({ label: item, value: item }))} />
+      )}
+      <Select aria-label="筛选确认状态" allowClear placeholder="全部状态" style={{ width: 120 }} value={confirmationStatus}
+        onChange={(value) => updateFilters({ status: value })}
+        options={[{ label: "待确认", value: "pending" }, { label: "已确认", value: "confirmed" }]} />
+      <Space size={6}>
+        <InputNumber aria-label="最低金额" placeholder="最低金额" min={0} controls={!isExpense}
+          style={{ width: 120 }} value={amountMin ?? null} onChange={(value) => updateFilters({ min: value ?? undefined })} />
+        <span aria-hidden="true">–</span>
+        <InputNumber aria-label="最高金额" placeholder="最高金额" min={0} controls={!isExpense}
+          style={{ width: 120 }} value={amountMax ?? null} onChange={(value) => updateFilters({ max: value ?? undefined })} />
+      </Space>
+      {activeFilterCount ? <Button onClick={() => props.onFiltersChange({})}>清空筛选</Button> : null}
+    </>
+  ) : null;
+
   return (
     <Card
-      className="cashflow-card"
+      className={isExpense ? "cashflow-card spending-card" : "cashflow-card"}
       title={
         <Space size={[8, 4]} wrap>
-          <span>{isExpense ? "本月支出" : "本月收入"}</span>
+          <span>{isExpense ? `${member ?? ""}本月支出` : "本月收入"}</span>
           <Tag color={isExpense ? "red" : "green"}>{formatMoney(headerTotal)}</Tag>
-          {!isMobile ? memberTotals.map((item) => (
+          {!isMobile && !(isExpense && member) ? memberTotals.map((item) => (
             <Tag key={item.memberName} color={getMemberColor(item.memberName, props.data.members)}>
               {item.memberName} {formatMoney(item.amount)}
             </Tag>
@@ -1992,7 +2035,7 @@ function CashflowPage(props: PageProps & CashflowRouteProps & { kind: "expense" 
       }
     >
       <Space orientation="vertical" size={16} className="page-stack">
-        {isMobile ? (
+        {isMobile && !(isExpense && member) ? (
           <div className="mobile-member-totals">
             {memberTotals.map((item) => (
               <Tag key={item.memberName} color={getMemberColor(item.memberName, props.data.members)}>
@@ -2007,77 +2050,25 @@ function CashflowPage(props: PageProps & CashflowRouteProps & { kind: "expense" 
             onChange={(value) => props.onViewChange(value as CashflowTabKey)}
             options={[
               { label: "分类汇总", value: "summary" },
-              { label: isExpense ? "消费明细" : "收入明细", value: "details" }
+              { label: isExpense ? "消费明细" : "收入明细", value: "details" },
+              ...(isExpense ? [{ label: "消费趋势", value: "trend" }] : [])
             ]}
           />
-          {props.view === "details" && isMobile ? (
-            <Button onClick={() => setFiltersExpanded((value) => !value)}>
-              筛选{activeFilterCount ? `（${activeFilterCount}）` : ""}
-            </Button>
-          ) : null}
+          {!isExpense && mobileDetailFilters}
         </Flex>
-        {props.view === "details" && (!isMobile || filtersExpanded) ? (
-          <Flex gap={12} wrap="wrap" align="center" className="cashflow-filters">
-            <>
-              <Select
-                allowClear
-                placeholder="全部分类"
-                style={{ minWidth: 140 }}
-                value={category}
-                onChange={(value) => updateFilters({ category: value })}
-                options={categoryOptions}
-              />
-              {isExpense ? (
-                <Select
-                  allowClear
-                  placeholder="全部支出性质"
-                  style={{ minWidth: 140 }}
-                  value={expenseNature}
-                  onChange={(value) => updateFilters({ expenseNature: value })}
-                  options={expenseNatureOptions}
-                />
-              ) : null}
-              <Select
-                allowClear
-                placeholder="全部成员"
-                style={{ minWidth: 120 }}
-                value={member}
-                onChange={(value) => updateFilters({ member: value })}
-                options={props.data.members.map((item) => ({ label: item, value: item }))}
-              />
-              <Select
-                allowClear
-                placeholder="全部状态"
-                style={{ minWidth: 120 }}
-                value={confirmationStatus}
-                onChange={(value) => updateFilters({ status: value })}
-                options={[
-                  { label: "待确认", value: "pending" },
-                  { label: "已确认", value: "confirmed" }
-                ]}
-              />
-              <Space size={4} align="center">
-                <InputNumber
-                  placeholder="最低金额"
-                  min={0}
-                  style={{ width: 120 }}
-                  value={amountMin ?? null}
-                  onChange={(value) => updateFilters({ min: value ?? undefined })}
-                />
-                <span>—</span>
-                <InputNumber
-                  placeholder="最高金额"
-                  min={0}
-                  style={{ width: 120 }}
-                  value={amountMax ?? null}
-                  onChange={(value) => updateFilters({ max: value ?? undefined })}
-                />
-              </Space>
-              {activeFilterCount ? (
-                <Button onClick={() => props.onFiltersChange({})}>清空筛选</Button>
-              ) : null}
-            </>
-          </Flex>
+        {isExpense && props.view !== "trend" ? (
+          <search className="expense-filterbar" aria-label="支出筛选">
+            {detailFields ?? memberField}
+            {props.view === "summary" ? (
+              <Flex align="center" gap={4} className="expense-nature-section-heading">
+                <Text strong>支出性质</Text>
+                <ExpenseNatureHelp />
+              </Flex>
+            ) : null}
+          </search>
+        ) : null}
+        {!isExpense && detailFields ? (
+          <Flex gap={12} wrap="wrap" align="center" className="cashflow-filters">{detailFields}</Flex>
         ) : null}
         {props.view === "details" ? (
           <Flex className="cashflow-filter-summary" justify="space-between" align="center" gap={8} wrap="wrap">
@@ -2115,14 +2106,11 @@ function CashflowPage(props: PageProps & CashflowRouteProps & { kind: "expense" 
             <Button type="text" onClick={() => setSelectedTransactionIds([])}>取消选择</Button>
           </Flex>
         ) : null}
-        {props.view === "summary" ? (
+        {props.view === "trend" && isExpense ? (
+          <ExpenseCategoryTrend month={props.monthKey} rows={props.data.expenseTrend} member={member} memberField={memberField} />
+        ) : props.view === "summary" ? (
           <>
           {isExpense ? (
-            <>
-            <Flex align="center" gap={4} className="expense-nature-section-heading">
-              <Text strong>支出性质</Text>
-              <ExpenseNatureHelp />
-            </Flex>
             <div className="expense-nature-grid">
               {cashflow.natureRows.map((row) => (
                 <button
@@ -2144,7 +2132,6 @@ function CashflowPage(props: PageProps & CashflowRouteProps & { kind: "expense" 
                 </button>
               ))}
             </div>
-            </>
           ) : null}
           {isMobile ? (
             <MobileRecordList empty={cashflow.categoryRows.length === 0}>
@@ -2480,286 +2467,56 @@ function ImportDrawer({
   );
 }
 
-function AccountsPage(props: PageProps) {
-  const screens = Grid.useBreakpoint();
-  const isMobile = screens.md === false;
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Account | null>(null);
-  const [ownerFilter, setOwnerFilter] = useState<string | undefined>(undefined);
-  const [form] = Form.useForm();
+function AssetManagementPage(props: PageProps & {
+  dataVersion: number;
+  onAssetsSaved: () => void;
+}) {
+  const [accountDraft, setAccountDraft] = useState<Account | "new" | null>(null);
+  const [accountForm] = Form.useForm();
+  const editedAccount = accountDraft && accountDraft !== "new" ? accountDraft : null;
 
-  const filteredAccounts = ownerFilter
-    ? props.data.accounts.filter((a) => a.ownerName === ownerFilter)
-    : props.data.accounts;
-
-  const filteredTotalValue = filteredAccounts.reduce(
-    (sum, a) => sum + Number(a.currentValue),
-    0
-  );
-  const assetAllocation = useMemo(() => buildAssetAllocation(filteredAccounts), [filteredAccounts]);
-  const assetInsights = useMemo(() => buildAssetInsights(filteredAccounts), [filteredAccounts]);
-  const managedAccountIds = useMemo(
-    () => new Set(props.data.investments.map((holding) => holding.accountId)),
-    [props.data.investments]
-  );
-  const missingSnapshotCount = props.data.accounts.filter(
-    (account) => account.snapshotStatus === "missing"
-  ).length;
-  const editingManagedByHoldings = Boolean(
-    editing && managedAccountIds.has(editing.id)
-  );
-  useEffect(() => {
-    if (!open) return;
-    form.setFieldsValue(
-      editing
-        ? {
-            name: editing.name,
-            type: editing.type,
-            purpose: editing.purpose ?? "daily",
-            ownerName: editing.ownerName,
-            currentValue: Number(editing.currentValue),
-            cashBalance: Number(editing.cashBalance ?? 0),
-            note: editing.note
-          }
-        : {
-            name: undefined,
-            type: "银行卡",
-            purpose: "daily",
-            ownerName: props.currentMemberName,
-            currentValue: undefined,
-            cashBalance: 0,
-            note: undefined
-          }
-    );
-  }, [open, editing, form, props.currentMemberName]);
   return (
-    <Card
-      title={
-        <Space size={8}>
-          <span>资产账户</span>
-          <Tag color="blue">{formatMoney(String(filteredTotalValue))}</Tag>
-          {missingSnapshotCount ? (
-            <Tag color="orange">该月未盘点 {missingSnapshotCount} 个</Tag>
-          ) : !props.data.monthlyReview.assets ? (
-            <Tag color="orange">该月未盘点</Tag>
-          ) : null}
-        </Space>
-      }
-      extra={
-        <Space size={8}>
-          <Select
-            allowClear
-            placeholder="全部归属"
-            style={{ minWidth: 130 }}
-            value={ownerFilter}
-            onChange={(value) => setOwnerFilter(value)}
-            options={props.data.members.map((item) => ({ label: item, value: item }))}
-          />
-          <Button
-            icon={<CameraOutlined />}
-            onClick={() =>
-              props.submit(() => snapshotAllAccounts(props.monthKey), { success: "本月资产已确认" })
-            }
-          >
-            {props.data.monthlyReview.assets ? "已确认" : "确认本月资产"}
-          </Button>
-          <Button
-            icon={<PlusOutlined />}
-            type="primary"
-            onClick={() => {
-              setEditing(null);
-              setOpen(true);
-            }}
-          >
-            新增账户
-          </Button>
-        </Space>
-      }
-    >
-      <Row gutter={[12, 12]} className="asset-insight-row">
-        <Col xs={12} md={8}>
-          <Card size="small" className="compact-insight-card">
-            <Statistic title="可随时使用（估算）" value={formatMoney(assetInsights.liquidAmount.toFixed(2))} />
-          </Card>
-        </Col>
-        <Col xs={12} md={8}>
-          <Card size="small" className="compact-insight-card">
-            <Statistic title="流动资产占比" value={`${assetInsights.liquidPercent}%`} />
-          </Card>
-        </Col>
-        <Col xs={24} md={8}>
-          <Card size="small" className="compact-insight-card">
-            <Statistic
-              title="余额最近更新"
-              value={assetInsights.latestUpdatedAt ? dayjs(assetInsights.latestUpdatedAt).format("M月D日 HH:mm") : "暂无记录"}
-            />
-          </Card>
-        </Col>
-      </Row>
-      <section className="asset-allocation-section">
-        <Flex justify="space-between" align="center" gap={8} wrap>
-          <Title level={4}>资产配置</Title>
-          <Text type="secondary">按账户类型统计，不重复叠加关联投资持仓</Text>
-        </Flex>
-        {assetAllocation.length ? (
-          <Pie
-            data={assetAllocation}
-            angleField="value"
-            colorField="type"
-            height={isMobile ? 220 : 230}
-            innerRadius={0.62}
-            label={{ text: "type", position: "outside" }}
-            legend={{ color: { position: isMobile ? "bottom" : "right" } }}
-          />
-        ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="录入资产账户后显示配置结构" />
-        )}
-      </section>
-      {isMobile ? (
-        <MobileRecordList empty={filteredAccounts.length === 0}>
-          {filteredAccounts.map((account) => (
-            <div className="mobile-record-card" key={account.id}>
-              <Flex justify="space-between" align="center" gap={8}>
-                <Text strong>{account.name}</Text>
-                <Tag color="green">{formatMoney(account.currentValue)}</Tag>
-              </Flex>
-              <Flex gap={6} wrap>
-                {renderAccountType(account.type)}
-                {renderAssetPurpose(account.purpose)}
-                {renderOwnerTag(account.ownerName, props.data.members)}
-                {account.snapshotStatus === "missing" ? <Tag color="orange">该月未盘点</Tag> : null}
-                {managedAccountIds.has(account.id) ? <Tag color="blue">现金 {formatMoney(account.cashBalance ?? "0")}</Tag> : null}
-              </Flex>
-              {account.note ? <Text className="mobile-record-note">{account.note}</Text> : null}
-              <div className="mobile-record-actions">
-                <RowActions
-                  onEdit={() => { setEditing(account); setOpen(true); }}
-                  onDelete={() => props.submit(() => deleteAccount(account.id), { success: "账户已删除" })}
-                />
-              </div>
-            </div>
-          ))}
-        </MobileRecordList>
-      ) : (
-      <Table<Account>
-        rowKey="id" tableLayout="fixed"
-        dataSource={filteredAccounts}
-        scroll={{ x: 1150 }}
-        columns={[
-          {
-            title: "账户",
-            dataIndex: "name",
-            width: 180,
-            render: (value: string, record) => (
-              <Space size={4} wrap>
-                <span>{value}</span>
-                {record.snapshotStatus === "missing" ? <Tag color="orange">该月未盘点</Tag> : null}
-              </Space>
-            )
-          },
-          { title: "类型", dataIndex: "type", width: 120, render: renderAccountType },
-          { title: "资金用途", dataIndex: "purpose", width: 120, render: renderAssetPurpose },
-          { title: "归属", dataIndex: "ownerName", width: 100, render: (value: string) => renderOwnerTag(value, props.data.members) },
-          {
-            title: "当前金额",
-            dataIndex: "currentValue",
-            width: 170,
-            align: "right",
-            sorter: (a, b) => Number(a.currentValue) - Number(b.currentValue),
-            defaultSortOrder: "descend",
-            render: (value: string, record) => (
-              <Space size={4} wrap>
-                <Tag color="green">{formatMoney(value)}</Tag>
-                {managedAccountIds.has(record.id) ? <Tag color="blue">现金 {formatMoney(record.cashBalance ?? "0")}</Tag> : null}
-              </Space>
-            )
-          },
-          { title: "创建时间", dataIndex: "createdAt", width: 150, render: formatDateTime },
-          { title: "更新时间", dataIndex: "updatedAt", width: 150, render: formatDateTime },
-          { title: "备注", dataIndex: "note", width: 160 },
-          {
-            title: "操作",
-            key: "actions",
-            width: 150,
-            render: (_, record) => (
-              <Space size={4}>
-                <Button type="link" size="small" onClick={() => { setEditing(record); setOpen(true); }}>编辑</Button>
-                <Popconfirm
-                  title="确认删除？"
-                  description="删除后将从列表中移除。"
-                  okText="删除"
-                  okButtonProps={{ danger: true }}
-                  cancelText="取消"
-                  onConfirm={() => props.submit(() => deleteAccount(record.id), { success: "账户已删除" })}
-                >
-                  <Button type="link" size="small" danger>删除</Button>
-                </Popconfirm>
-              </Space>
-            )
-          }
-        ]}
+    <>
+      <MonthlyAssetEntry
+        month={props.monthKey}
+        version={props.dataVersion}
+        accounts={props.data.accounts}
+        onSaved={props.onAssetsSaved}
+        toolbar={<Button htmlType="button" icon={<PlusOutlined />} onClick={() => setAccountDraft("new")}>新增资产</Button>}
+        accountActions={(account) => <RowActions
+          onEdit={() => setAccountDraft(account)}
+          onDelete={() => props.submit(() => deleteAccount(account.id), { success: "账户已删除" })}
+        />}
       />
-      )}
-      <Drawer
-        title={editing ? "编辑账户" : "新增账户"}
-        open={open}
-        onClose={() => setOpen(false)}
-        size={420}
-        destroyOnHidden
-      >
+      <Drawer title={editedAccount ? "编辑资产" : "新增资产"} open={accountDraft !== null}
+        onClose={() => setAccountDraft(null)} size={420} destroyOnHidden>
         <Form
-          form={form}
+          key={editedAccount?.id ?? "new-account"}
+          form={accountForm}
           layout="vertical"
-          initialValues={
-            editing
-              ? {
-                  name: editing.name,
-                  type: editing.type,
-                  purpose: editing.purpose ?? "daily",
-                  ownerName: editing.ownerName,
-                  note: editing.note
-                }
-              : { type: "银行卡", purpose: "daily", ownerName: props.currentMemberName }
-          }
+          initialValues={editedAccount ? {
+            ...editedAccount,
+            purpose: editedAccount.purpose ?? "daily",
+            currentValue: Number(editedAccount.currentValue)
+          } : { type: "银行卡", purpose: "daily", ownerName: props.currentMemberName }}
           onFinish={(values) => {
-            const cashBalance = String(values.cashBalance ?? 0);
-            const holdingValue = editingManagedByHoldings
-              ? props.data.investments
-                .filter((holding) => holding.accountId === editing?.id)
-                .reduce((sum, holding) => sum + Number(holding.marketValue), 0)
-              : 0;
-            const payload = {
-              name: values.name,
-              type: values.type,
-              purpose: values.purpose,
-              ownerName: values.ownerName,
-              currentValue: editingManagedByHoldings
-                ? (holdingValue + Number(cashBalance)).toFixed(2)
-                : String(values.currentValue ?? 0),
-              cashBalance,
+            const input = {
+              name: values.name, type: values.type, purpose: values.purpose, ownerName: values.ownerName,
+              currentValue: String(values.currentValue),
+              cumulativeProfit: values.cumulativeProfit || null,
+              cashBalance: editedAccount?.cashBalance,
               note: values.note
             };
-            if (editing) {
-              return props.submit(
-                () => updateAccount(editing.id, payload, props.monthKey),
-                { success: "账户已更新", onSuccess: () => setOpen(false) }
-              );
-            }
-            return props.submit(
-              () => createAccount(payload),
-              { success: "账户已新增", onSuccess: () => setOpen(false) }
-            );
+            return props.submit(() => editedAccount ? updateAccount(editedAccount.id, input) : createAccount(input), {
+              success: editedAccount ? "资产已更新" : "资产已新增", onSuccess: () => setAccountDraft(null)
+            });
           }}
         >
-          <AccountFormFields
-            accountTypes={props.data.accountTypes}
-            members={props.data.members}
-            currentValueManaged={editingManagedByHoldings}
-            onSubmit={() => form.submit()}
-          />
+          <AccountFormFields accountTypes={props.data.accountTypes} members={props.data.members}
+            onSubmit={() => accountForm.submit()} />
         </Form>
       </Drawer>
-    </Card>
+    </>
   );
 }
 
@@ -3284,872 +3041,6 @@ function LiabilitiesPage(props: PageProps) {
       </Drawer>
     </Space>
   );
-}
-
-function InvestmentsPage(props: PageProps) {
-  const screens = Grid.useBreakpoint();
-  const isMobile = screens.md === false;
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<InvestmentHolding | null>(null);
-  const [updating, setUpdating] = useState<InvestmentHolding | null>(null);
-  const [snapshotOpen, setSnapshotOpen] = useState(false);
-  const [investmentSnapshot, setInvestmentSnapshot] = useState<MonthlySnapshotData | null>(null);
-  const [form] = Form.useForm();
-  useEffect(() => {
-    let cancelled = false;
-    getMonthlySnapshot(props.monthKey)
-      .then((snapshot) => {
-        if (!cancelled) setInvestmentSnapshot(snapshot);
-      })
-      .catch(() => {
-        if (!cancelled) setInvestmentSnapshot(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [props.monthKey, props.data.monthlyReview.investments]);
-  useEffect(() => {
-    if (!open) return;
-    form.setFieldsValue(
-      editing
-        ? {
-            name: editing.name,
-            code: editing.code,
-            type: editing.type,
-            accountId: editing.accountId,
-            note: editing.note
-          }
-        : {
-            name: undefined,
-            code: undefined,
-            type: "fund",
-            accountId: props.data.accounts.find(isFundAccount)?.id,
-            marketValue: undefined,
-            profit: undefined,
-            note: undefined
-          }
-    );
-  }, [open, editing, form, props.data.accounts]);
-  const accountById = new Map(props.data.accounts.map((account) => [account.id, account]));
-  const totalMarket = props.data.investments.reduce((sum, h) => sum + Number(h.marketValue), 0);
-  const totalCost = props.data.investments.reduce(
-    (sum, holding) => sum + investmentCostValue(holding),
-    0
-  );
-  const totalProfit = totalMarket - totalCost;
-  const totalRate = totalCost !== 0 ? totalProfit / totalCost : 0;
-  const confirmedPerformance = investmentSnapshot?.review.investments
-    ? investmentSnapshot.summary
-    : undefined;
-  const cumulativeProfit = confirmedPerformance?.investmentCumulativeProfit ?? totalProfit.toFixed(2);
-  const cumulativeRate = confirmedPerformance?.investmentCumulativeReturnRate ?? totalRate * 100;
-  const missingSnapshotCount = props.data.investments.filter(
-    (holding) => holding.snapshotStatus === "missing"
-  ).length;
-  const investmentInsights = buildInvestmentInsights(props.data.investments);
-  const latestInvestmentUpdate = props.data.investments
-    .map((item) => item.updatedAt)
-    .filter((value): value is string => Boolean(value))
-    .sort()
-    .at(-1);
-  return (
-    <Space orientation="vertical" size={16} className="page-stack">
-      <Row gutter={[16, 16]}>
-        <Col xs={24} sm={8}>
-          <Card className="metric-card">
-            <Statistic title="总金额" value={formatMoney(totalMarket.toFixed(2))} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
-          <Card className={`metric-card metric-card--${totalProfit >= 0 ? "asset" : "expense"}`}>
-            <Statistic title="累计总收益" value={formatMoney(cumulativeProfit)} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
-          <Card className="metric-card">
-            <Statistic title="累计收益率" value={`${cumulativeRate.toFixed(2)}%`} />
-          </Card>
-        </Col>
-      </Row>
-      {confirmedPerformance ? (
-        <Row gutter={[12, 12]}>
-          <Col xs={12} lg={6}>
-            <Card className="metric-card">
-              <Statistic
-                title="本月投资收益"
-                value={confirmedPerformance.investmentPeriodProfit === undefined
-                  ? "—"
-                  : formatMoney(confirmedPerformance.investmentPeriodProfit)}
-              />
-              <Text type="secondary">
-                月收益率 {confirmedPerformance.investmentPeriodReturnRate === undefined
-                  ? "待上月快照"
-                  : `${confirmedPerformance.investmentPeriodReturnRate.toFixed(2)}%`}
-              </Text>
-            </Card>
-          </Col>
-          <Col xs={12} lg={6}>
-            <Card className="metric-card">
-              <Statistic title="本年投资收益" value={formatMoney(confirmedPerformance.investmentYearProfit)} />
-              <Text type="secondary">
-                年收益率 {confirmedPerformance.investmentYearReturnRate === undefined
-                  ? "待完整月度数据"
-                  : `${confirmedPerformance.investmentYearReturnRate.toFixed(2)}%`}
-              </Text>
-            </Card>
-          </Col>
-          <Col xs={12} lg={6}>
-            <Card className="metric-card">
-              <Statistic title="本月自动反推申购" value={formatMoney(confirmedPerformance.investmentContribution)} />
-              <Text type="secondary">无需手工填写</Text>
-            </Card>
-          </Col>
-          <Col xs={12} lg={6}>
-            <Card className="metric-card">
-              <Statistic title="本月赎回到账" value={formatMoney(confirmedPerformance.investmentRedemption)} />
-              <Text type="secondary">按实际到账金额</Text>
-            </Card>
-          </Col>
-        </Row>
-      ) : null}
-      <Row gutter={[12, 12]}>
-        <Col xs={24} lg={14}>
-          <Card title="投资类型配置" className="compact-chart-card">
-            {investmentInsights.allocation.length ? (
-              <Pie
-                data={investmentInsights.allocation}
-                angleField="value"
-                colorField="type"
-                height={210}
-                innerRadius={0.65}
-                label={{ text: "type", position: "outside" }}
-                legend={{ color: { position: isMobile ? "bottom" : "right" } }}
-              />
-            ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无投资配置" />}
-          </Card>
-        </Col>
-        <Col xs={24} lg={10}>
-          <Card title="持仓风险提示" className="compact-chart-card">
-            <Space orientation="vertical" size={12} className="page-stack">
-              <Flex justify="space-between"><Text>单一持仓最高占比</Text><Tag color={investmentInsights.topHoldingPercent > 40 ? "orange" : "green"}>{investmentInsights.topHoldingPercent}%</Tag></Flex>
-              <Flex justify="space-between"><Text>持仓数量</Text><Text strong>{props.data.investments.length} 个</Text></Flex>
-              <Flex justify="space-between"><Text>关联投资账户</Text><Text strong>{new Set(props.data.investments.map((item) => item.accountId)).size} 个</Text></Flex>
-              <Flex justify="space-between"><Text>估值最近更新</Text><Text strong>{latestInvestmentUpdate ? dayjs(latestInvestmentUpdate).format("M月D日 HH:mm") : "暂无记录"}</Text></Flex>
-              {investmentInsights.topHoldingPercent > 40 ? <Alert type="warning" showIcon title="单一持仓占比较高，请关注集中度风险" /> : null}
-            </Space>
-          </Card>
-        </Col>
-      </Row>
-      <Card
-        title={
-          <Space size={8}>
-            <span>投资持仓</span>
-            {missingSnapshotCount ? (
-              <Tag color="orange">该月未盘点 {missingSnapshotCount} 个</Tag>
-            ) : !props.data.monthlyReview.investments ? (
-              <Tag color="orange">该月未盘点</Tag>
-            ) : null}
-          </Space>
-        }
-        extra={
-          <Space>
-            <Button
-              icon={<CheckCircleOutlined />}
-              onClick={() => setSnapshotOpen(true)}
-            >
-              {props.data.monthlyReview.investments ? "已确认" : "确认本月投资"}
-            </Button>
-            <Button
-              icon={<PlusOutlined />}
-              type="primary"
-              onClick={() => {
-                setEditing(null);
-                setOpen(true);
-              }}
-            >
-              新增持仓
-            </Button>
-          </Space>
-        }
-      >
-        {isMobile ? (
-          <MobileRecordList empty={props.data.investments.length === 0}>
-            {props.data.investments.map((holding) => {
-              const invested = investmentCostValue(holding);
-              const rate = investmentReturnRateValue(holding);
-              const account = accountById.get(holding.accountId);
-              return (
-                <div className="mobile-record-card" key={holding.id}>
-                  <Flex justify="space-between" align="center" gap={8}>
-                    <div>
-                      <Text strong>{holding.name}</Text>
-                      {holding.code ? <Text type="secondary" className="mobile-record-subtitle">{holding.code}</Text> : null}
-                    </div>
-                    <Tag color="blue">{formatMoney(holding.marketValue)}</Tag>
-                  </Flex>
-                  <Flex gap={6} wrap>
-                    {renderHoldingType(holding.type)}
-                    {account ? renderOwnerTag(account.ownerName, props.data.members) : null}
-                    <Tag color={rate >= 0 ? "red" : "green"}>{`${(rate * 100).toFixed(2)}%`}</Tag>
-                    {holding.snapshotStatus === "missing" ? <Tag color="orange">该月未盘点</Tag> : null}
-                  </Flex>
-                  <div className="mobile-record-grid">
-                    <MobileField label="投入成本" value={formatMoney(invested.toFixed(2))} />
-                    <MobileField label="持有收益" value={formatMoney(holding.profit)} />
-                    <MobileField label="所属账户" value={account?.name ?? "—"} />
-                  </div>
-                  {holding.note ? <Text className="mobile-record-note">{holding.note}</Text> : null}
-                  <div className="mobile-record-actions">
-                    <Space size={4} wrap>
-                      <Button type="link" size="small" onClick={() => setUpdating(holding)}>更新</Button>
-                      <RowActions
-                        onEdit={() => { setEditing(holding); setOpen(true); }}
-                        onDelete={() => props.submit(() => deleteInvestment(holding.id), { success: "持仓已删除" })}
-                      />
-                    </Space>
-                  </div>
-                </div>
-              );
-            })}
-          </MobileRecordList>
-        ) : (
-        <Table<InvestmentHolding>
-          rowKey="id"
-          tableLayout="fixed"
-          dataSource={props.data.investments}
-          scroll={{ x: 1220 }}
-          columns={[
-            {
-              title: "名称",
-              dataIndex: "name",
-              width: 180,
-              fixed: "left",
-              render: (value: string, record) => (
-                <div className="investment-holding-name">
-                  <Text ellipsis={{ tooltip: value }}>{value}</Text>
-                  {record.snapshotStatus === "missing" ? <Tag color="orange">该月未盘点</Tag> : null}
-                </div>
-              )
-            },
-            { title: "代码", dataIndex: "code", width: 100 },
-            { title: "类型", dataIndex: "type", width: 100, render: renderHoldingType },
-            {
-              title: "投入成本",
-              dataIndex: "investedAmount",
-              width: 120,
-              align: "right",
-              sorter: (left, right) => investmentCostValue(left) - investmentCostValue(right),
-              render: (value: string | undefined, record) =>
-                formatMoney(value ?? investmentCostValue(record).toFixed(2))
-            },
-            {
-              title: "当前金额",
-              dataIndex: "marketValue",
-              width: 120,
-              align: "right",
-              sorter: (left, right) => Number(left.marketValue) - Number(right.marketValue),
-              render: (value: string) => formatMoney(value)
-            },
-            {
-              title: "持有收益",
-              dataIndex: "profit",
-              width: 120,
-              align: "right",
-              sorter: (left, right) => Number(left.profit) - Number(right.profit),
-              render: (value: string) => (
-                <Text type={Number(value) >= 0 ? "danger" : "success"}>{formatMoney(value)}</Text>
-              )
-            },
-            {
-              title: "收益率",
-              key: "rate",
-              width: 100,
-              align: "right",
-              sorter: (left, right) => investmentReturnRateValue(left) - investmentReturnRateValue(right),
-              render: (_, record) => {
-                const rate = investmentReturnRateValue(record);
-                const color = rate >= 0 ? "red" : "green";
-                return (
-                  <Tag color={color}>{`${(rate * 100).toFixed(2)}%`}</Tag>
-                );
-              }
-            },
-            {
-              title: "所属账户",
-              dataIndex: "accountId",
-              width: 140,
-              render: (accountId: string) => accountById.get(accountId)?.name ?? "—"
-            },
-            {
-              title: "成员",
-              key: "owner",
-              width: 100,
-              render: (_, record) => accountById.get(record.accountId)?.ownerName ?? "—"
-            },
-            { title: "备注", dataIndex: "note", width: 160 },
-            {
-              title: "操作",
-              key: "actions",
-              width: 170,
-              fixed: "right",
-              render: (_, record) => (
-                <Space size={4}>
-                  <Button type="link" size="small" onClick={() => setUpdating(record)}>更新</Button>
-                  <RowActions
-                    onEdit={() => {
-                      setEditing(record);
-                      setOpen(true);
-                    }}
-                    onDelete={() => props.submit(() => deleteInvestment(record.id), { success: "持仓已删除" })}
-                  />
-                </Space>
-              )
-            }
-          ]}
-        />
-        )}
-      </Card>
-      <Drawer
-        title={editing ? "编辑持仓" : "新增持仓"}
-        open={open}
-        onClose={() => setOpen(false)}
-        size={420}
-        destroyOnHidden
-      >
-        <Form
-          form={form}
-          layout="vertical"
-          initialValues={
-            editing
-              ? {
-                  name: editing.name,
-                  code: editing.code,
-                  type: editing.type,
-                  accountId: editing.accountId,
-                  marketValue: Number(editing.marketValue),
-                  profit: Number(editing.profit),
-                  note: editing.note
-                }
-              : { type: "fund", accountId: props.data.accounts.find(isFundAccount)?.id }
-          }
-          onFinish={(values) => {
-            const profile = {
-              name: values.name,
-              code: values.code?.trim() ?? "",
-              type: values.type,
-              accountId: values.accountId,
-              note: values.note
-            };
-            if (editing) {
-              return props.submit(
-                () => updateInvestmentProfile(editing.id, profile),
-                { success: "持仓资料已更新", onSuccess: () => setOpen(false) }
-              );
-            }
-            const amounts = buildInvestmentAmountsFromProfit(values.marketValue, values.profit);
-            return props.submit(
-              () => createInvestment({ ...profile, ...amounts }),
-              { success: "持仓已新增", onSuccess: () => setOpen(false) }
-            );
-          }}
-        >
-          <InvestmentProfileFormFields accounts={props.data.accounts} />
-          {editing ? null : <InvestmentValuationFormFields />}
-          <Button type="primary" htmlType="button" onClick={() => form.submit()} block>
-            保存
-          </Button>
-        </Form>
-      </Drawer>
-      <Drawer
-        title={updating ? `更新 ${props.monthKey} 持仓数据` : "更新持仓数据"}
-        open={Boolean(updating)}
-        onClose={() => setUpdating(null)}
-        size={420}
-        destroyOnHidden
-      >
-        <Alert
-          type="info"
-          showIcon
-          title={updating?.name ?? "投资持仓"}
-          description="只更新当前金额和持有收益；名称、账户等资料请使用“编辑”。"
-          className="section-alert"
-        />
-        <Form
-          key={`${updating?.id ?? "none"}-${props.monthKey}`}
-          layout="vertical"
-          initialValues={{
-            marketValue: Number(updating?.marketValue ?? 0),
-            profit: Number(updating?.profit ?? 0)
-          }}
-          onFinish={(values) => {
-            if (!updating) return;
-            const amounts = buildInvestmentAmountsFromProfit(values.marketValue, values.profit);
-            return props.submit(
-              () => updateInvestmentValuation(updating.id, {
-                marketValue: amounts.marketValue,
-                profit: amounts.profit
-              }, props.monthKey),
-              { success: "持仓数据已更新", onSuccess: () => setUpdating(null) }
-            );
-          }}
-        >
-          <InvestmentValuationFormFields />
-          <Button type="primary" htmlType="submit" block>保存本月数据</Button>
-        </Form>
-      </Drawer>
-      <InvestmentSnapshotDrawer
-        open={snapshotOpen}
-        month={props.monthKey}
-        holdings={props.data.investments}
-        onClose={() => setSnapshotOpen(false)}
-        submit={props.submit}
-      />
-    </Space>
-  );
-}
-
-interface InvestmentSnapshotFormValues {
-  redemptions: Array<{
-    holdingId: string;
-    redemptionAmount?: number;
-    contributionAmount?: number;
-  }>;
-}
-
-function InvestmentSnapshotDrawer({
-  open,
-  month,
-  holdings,
-  onClose,
-  submit
-}: {
-  open: boolean;
-  month: string;
-  holdings: InvestmentHolding[];
-  onClose: () => void;
-  submit: PageProps["submit"];
-}) {
-  const [form] = Form.useForm<InvestmentSnapshotFormValues>();
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    setLoading(true);
-    getMonthlySnapshot(month)
-      .then((snapshot) => {
-        if (cancelled) return;
-        const snapshotByHolding = new Map(snapshot.investments.map((item) => [item.holdingId, item]));
-        form.setFieldsValue({
-          redemptions: holdings.map((holding) => {
-            const item = snapshotByHolding.get(holding.id);
-            return {
-              holdingId: holding.id,
-              redemptionAmount: Number(item?.redemptionAmount ?? 0),
-              contributionAmount: Number(item?.contributionAmount ?? 0)
-            };
-          })
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          form.setFieldsValue({
-            redemptions: holdings.map((holding) => ({
-              holdingId: holding.id,
-              redemptionAmount: 0,
-              contributionAmount: 0
-            }))
-          });
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [form, holdings, month, open]);
-
-  return (
-    <Drawer
-      title={`确认 ${month} 投资`}
-      open={open}
-      onClose={onClose}
-      size={560}
-      destroyOnHidden
-      extra={<Button type="primary" onClick={() => form.submit()}>确认并保存快照</Button>}
-    >
-      <Spin spinning={loading}>
-        <Alert
-          type="info"
-          showIcon
-          title="只有发生赎回时才填写本月申购"
-          description="无赎回的持仓仍由系统自动反推申购额。发生赎回时，填写支付宝可查到的实际到账金额，并汇总这只基金本月全部申购金额；系统会反推赎回成本和实现收益。由于不记录每日定投时点，月、年收益率仍按资金月中进出加权。"
-          className="section-alert"
-        />
-        <Form<InvestmentSnapshotFormValues>
-          form={form}
-          layout="vertical"
-          onFinish={(values) => {
-            const redemptions: InvestmentRedemptionInput[] = buildInvestmentRedemptionInputs(values.redemptions);
-            return submit(
-              () => snapshotAllInvestments(month, redemptions),
-              { success: "本月投资已确认", onSuccess: onClose }
-            );
-          }}
-        >
-          <Form.List name="redemptions">
-            {(fields) => (
-              <Space orientation="vertical" size={12} className="page-stack">
-                {fields.map((field, index) => {
-                  const holding = holdings[index];
-                  return (
-                    <Card key={field.key} size="small" title={holding?.name ?? "投资持仓"}>
-                      <Form.Item name={[field.name, "holdingId"]} hidden><Input /></Form.Item>
-                      <Form.Item
-                        name={[field.name, "redemptionAmount"]}
-                        label="本月赎回到账金额"
-                        extra="填写已扣除赎回费后的实际到账金额；无赎回保持 0"
-                        rules={[{ type: "number", min: 0, message: "赎回金额不能为负数" }]}
-                      >
-                        <InputNumber min={0} precision={2} step={100} className="full-width-input" />
-                      </Form.Item>
-                      <Form.Item noStyle shouldUpdate={(previousValues, currentValues) =>
-                        previousValues.redemptions?.[index]?.redemptionAmount
-                          !== currentValues.redemptions?.[index]?.redemptionAmount
-                      }>
-                        {({ getFieldValue }) => Number(getFieldValue(["redemptions", index, "redemptionAmount"]) ?? 0) > 0 ? (
-                          <Form.Item
-                            name={[field.name, "contributionAmount"]}
-                            label="这只基金本月申购总额"
-                            extra="将支付宝交易记录中本月所有买入金额相加；没有申购则填 0"
-                            rules={[
-                              { required: true, message: "请填写本月申购总额，没有申购则填 0" },
-                              { type: "number", min: 0, message: "本月申购总额不能为负数" }
-                            ]}
-                          >
-                            <InputNumber min={0} precision={2} step={100} className="full-width-input" />
-                          </Form.Item>
-                        ) : null}
-                      </Form.Item>
-                    </Card>
-                  );
-                })}
-              </Space>
-            )}
-          </Form.List>
-        </Form>
-      </Spin>
-    </Drawer>
-  );
-}
-
-function MonthlySnapshotPage(props: PageProps) {
-  const screens = Grid.useBreakpoint();
-  const isMobile = screens.md === false;
-  const [snapshot, setSnapshot] = useState<MonthlySnapshotData | null>(null);
-  const [compareMonth, setCompareMonth] = useState(() => shiftMonthKey(props.monthKey, -1));
-  const [compareSnapshot, setCompareSnapshot] = useState<MonthlySnapshotData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    Promise.all([getMonthlySnapshot(props.monthKey), getMonthlySnapshot(compareMonth)])
-      .then(([result, comparison]) => {
-        if (!cancelled) {
-          setSnapshot(result);
-          setCompareSnapshot(comparison);
-        }
-      })
-      .catch((caught) => {
-        if (!cancelled) {
-          setSnapshot(null);
-          setError(caught instanceof Error ? caught.message : "快照加载失败");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [compareMonth, props.monthKey]);
-
-  useEffect(() => {
-    setCompareMonth(shiftMonthKey(props.monthKey, -1));
-  }, [props.monthKey]);
-
-  if (error) return <Alert type="error" showIcon title="历史快照加载失败" description={error} />;
-
-  return (
-    <Spin spinning={loading}>
-      {snapshot ? (
-        <Space orientation="vertical" size={16} className="page-stack monthly-snapshot-page">
-          <Flex gap={8} wrap className="snapshot-statuses">
-            <SnapshotStatus label="收入" complete={snapshot.review.income} spending />
-            <SnapshotStatus label="支出" complete={snapshot.review.spending} spending />
-            <SnapshotStatus label="资产" complete={snapshot.review.assets} />
-            <SnapshotStatus label="负债" complete={snapshot.review.liabilities} />
-            <SnapshotStatus label="投资" complete={snapshot.review.investments} />
-            <SnapshotStatus label="复盘" complete={snapshot.review.review} review />
-          </Flex>
-
-          <Card
-            title="月度对比"
-            extra={
-              <DatePicker
-                inputReadOnly
-                picker="month"
-                allowClear={false}
-                value={dayjs(`${compareMonth}-01`)}
-                onChange={(value) => value && setCompareMonth(value.format("YYYY-MM"))}
-              />
-            }
-          >
-            {compareSnapshot && (compareSnapshot.review.assets || compareSnapshot.review.liabilities || compareSnapshot.review.investments) ? (
-              <Table
-                rowKey="label"
-                pagination={false}
-                size="small"
-                scroll={{ x: 560 }}
-                dataSource={snapshotComparisonRows(snapshot.summary, compareSnapshot.summary)}
-                columns={[
-                  { title: "指标", dataIndex: "label" },
-                  { title: props.monthKey, dataIndex: "current", align: "right", render: (value: string) => formatMoney(value) },
-                  { title: compareMonth, dataIndex: "compared", align: "right", render: (value: string) => formatMoney(value) },
-                  { title: "变化", dataIndex: "change", align: "right", render: (value: string) => renderChange(Number(value)) }
-                ]}
-              />
-            ) : (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${compareMonth} 尚未保存资产、负债或投资快照`} />
-            )}
-          </Card>
-
-          <Row gutter={[12, 12]}>
-            {[
-              { title: "资产总额", value: snapshot.summary.totalAssets },
-              { title: "负债总额", value: snapshot.summary.totalLiabilities },
-              { title: "净资产", value: snapshot.summary.netAssets },
-              { title: "投资市值", value: snapshot.summary.investmentMarketValue },
-              { title: "较上月净资产", value: snapshot.summary.netAssetsChange }
-            ].map((item) => (
-              <Col xs={12} md={8} xl={item.title === "较上月净资产" ? 6 : 4} key={item.title}>
-                <Card className="snapshot-metric-card">
-                  <Statistic title={item.title} value={item.value === undefined ? "—" : formatMoney(item.value)} />
-                </Card>
-              </Col>
-            ))}
-          </Row>
-
-          <Card title={<SnapshotSectionTitle label="资产快照" complete={snapshot.review.assets} />}>
-            {snapshot.assets.length === 0 ? (
-              <SnapshotEmpty complete={snapshot.review.assets} noun="资产" />
-            ) : isMobile ? (
-              <MobileRecordList empty={false}>
-                {snapshot.assets.map((item) => (
-                  <div className="mobile-record-card" key={item.accountId}>
-                    <Flex justify="space-between" align="center" gap={8}>
-                      <Text strong>{item.accountName}</Text>
-                      <Tag color="blue">{formatMoney(item.value)}</Tag>
-                    </Flex>
-                    <Flex gap={6} wrap>{renderAccountType(item.accountType)}{renderOwnerTag(item.ownerName, props.data.members)}</Flex>
-                    <MobileField label="较上月变化" value={renderChange(item.change == null ? null : Number(item.change))} />
-                  </div>
-                ))}
-              </MobileRecordList>
-            ) : (
-              <Table
-                rowKey="accountId"
-                pagination={false}
-                dataSource={snapshot.assets}
-                columns={[
-                  { title: "账户", dataIndex: "accountName" },
-                  { title: "类型", dataIndex: "accountType", width: 120, render: renderAccountType },
-                  { title: "归属", dataIndex: "ownerName", width: 110, render: (value: string) => renderOwnerTag(value, props.data.members) },
-                  { title: "月末金额", dataIndex: "value", width: 150, align: "right", render: (value: string) => formatMoney(value) },
-                  { title: "较上月变化", dataIndex: "change", width: 150, align: "right", render: (value?: string) => renderChange(value == null ? null : Number(value)) }
-                ]}
-              />
-            )}
-          </Card>
-
-          <Card title={<SnapshotSectionTitle label="负债快照" complete={snapshot.review.liabilities} />}>
-            {snapshot.liabilities.length === 0 ? (
-              <SnapshotEmpty complete={snapshot.review.liabilities} noun="负债" />
-            ) : isMobile ? (
-              <MobileRecordList empty={false}>
-                {snapshot.liabilities.map((item) => (
-                  <div className="mobile-record-card" key={item.liabilityId}>
-                    <Flex justify="space-between" align="center" gap={8}>
-                      <Text strong>{item.liabilityName}</Text>
-                      <Tag color="red">{formatMoney(item.currentBalance)}</Tag>
-                    </Flex>
-                    <Flex gap={6} wrap>{renderOwnerTag(item.ownerName, props.data.members)}</Flex>
-                    <div className="mobile-record-grid">
-                      <MobileField label="月供" value={item.monthlyPayment ? formatMoney(item.monthlyPayment) : "—"} />
-                      <MobileField label="剩余期数" value={item.remainingPeriods == null ? "—" : `${item.remainingPeriods}期`} />
-                      <MobileField label="较上月变化" value={renderChange(item.change == null ? null : Number(item.change))} />
-                    </div>
-                  </div>
-                ))}
-              </MobileRecordList>
-            ) : (
-              <Table
-                rowKey="liabilityId"
-                pagination={false}
-                dataSource={snapshot.liabilities}
-                columns={[
-                  { title: "负债", dataIndex: "liabilityName" },
-                  { title: "归属", dataIndex: "ownerName", width: 110, render: (value: string) => renderOwnerTag(value, props.data.members) },
-                  { title: "余额", dataIndex: "currentBalance", width: 140, align: "right", render: (value: string) => formatMoney(value) },
-                  { title: "月供", dataIndex: "monthlyPayment", width: 140, align: "right", render: (value?: string) => value ? formatMoney(value) : "—" },
-                  { title: "剩余期数", dataIndex: "remainingPeriods", width: 110, render: (value?: number) => value == null ? "—" : `${value}期` },
-                  { title: "较上月变化", dataIndex: "change", width: 150, align: "right", render: (value?: string) => renderChange(value == null ? null : Number(value)) }
-                ]}
-              />
-            )}
-          </Card>
-
-          <Card title={<SnapshotSectionTitle label="投资快照" complete={snapshot.review.investments} />}>
-            {snapshot.investments.length === 0 ? (
-              <SnapshotEmpty complete={snapshot.review.investments} noun="投资" />
-            ) : isMobile ? (
-              <MobileRecordList empty={false}>
-                {snapshot.investments.map((item) => (
-                  <div className="mobile-record-card" key={item.holdingId}>
-                    <Flex justify="space-between" align="center" gap={8}>
-                      <div><Text strong>{item.holdingName}</Text><Text type="secondary" className="mobile-record-subtitle">{item.code}</Text></div>
-                      <Tag color="blue">{formatMoney(item.marketValue)}</Tag>
-                    </Flex>
-                    <div className="mobile-record-grid">
-                      <MobileField label="投入成本" value={formatMoney(item.investedAmount)} />
-                      <MobileField label="持有收益" value={formatMoney(item.profit)} />
-                      <MobileField label="收益率" value={`${item.returnRate.toFixed(2)}%`} />
-                      <MobileField label="本月申购" value={formatMoney(item.contributionAmount)} />
-                      <MobileField label="本月赎回" value={formatMoney(item.redemptionAmount)} />
-                      <MobileField label="本月收益" value={item.periodProfit === undefined ? "—" : formatMoney(item.periodProfit)} />
-                      <MobileField label="月收益率" value={item.periodReturnRate === undefined ? "—" : `${item.periodReturnRate.toFixed(2)}%`} />
-                      <MobileField label="较上月变化" value={renderChange(item.change == null ? null : Number(item.change))} />
-                    </div>
-                  </div>
-                ))}
-              </MobileRecordList>
-            ) : (
-              <Table
-                rowKey="holdingId"
-                pagination={false}
-                dataSource={snapshot.investments}
-                scroll={{ x: 1400 }}
-                columns={[
-                  { title: "持仓", dataIndex: "holdingName" },
-                  { title: "代码", dataIndex: "code", width: 100 },
-                  { title: "账户", dataIndex: "accountName", width: 140 },
-                  {
-                    title: "投入成本",
-                    dataIndex: "investedAmount",
-                    width: 140,
-                    align: "right",
-                    sorter: (left, right) => Number(left.investedAmount) - Number(right.investedAmount),
-                    render: (value: string) => formatMoney(value)
-                  },
-                  {
-                    title: "当前金额",
-                    dataIndex: "marketValue",
-                    width: 140,
-                    align: "right",
-                    sorter: (left, right) => Number(left.marketValue) - Number(right.marketValue),
-                    render: (value: string) => formatMoney(value)
-                  },
-                  {
-                    title: "持有收益",
-                    dataIndex: "profit",
-                    width: 130,
-                    align: "right",
-                    sorter: (left, right) => Number(left.profit) - Number(right.profit),
-                    render: (value: string) => formatMoney(value)
-                  },
-                  {
-                    title: "收益率",
-                    dataIndex: "returnRate",
-                    width: 100,
-                    sorter: (left, right) => left.returnRate - right.returnRate,
-                    render: (value: number) => `${value.toFixed(2)}%`
-                  },
-                  {
-                    title: "本月申购",
-                    dataIndex: "contributionAmount",
-                    width: 130,
-                    align: "right",
-                    render: (value: string) => formatMoney(value)
-                  },
-                  {
-                    title: "本月赎回",
-                    dataIndex: "redemptionAmount",
-                    width: 130,
-                    align: "right",
-                    render: (value: string) => formatMoney(value)
-                  },
-                  {
-                    title: "赎回实现收益",
-                    dataIndex: "realizedProfit",
-                    width: 150,
-                    align: "right",
-                    render: (value: string) => formatMoney(value)
-                  },
-                  {
-                    title: "本月收益",
-                    dataIndex: "periodProfit",
-                    width: 130,
-                    align: "right",
-                    render: (value?: string) => value === undefined ? "—" : formatMoney(value)
-                  },
-                  {
-                    title: "月收益率",
-                    dataIndex: "periodReturnRate",
-                    width: 110,
-                    align: "right",
-                    render: (value?: number) => value === undefined ? "—" : `${value.toFixed(2)}%`
-                  },
-                  { title: "较上月变化", dataIndex: "change", width: 150, align: "right", render: (value?: string) => renderChange(value == null ? null : Number(value)) }
-                ]}
-              />
-            )}
-          </Card>
-        </Space>
-      ) : null}
-    </Spin>
-  );
-}
-
-function SnapshotStatus({
-  label,
-  complete,
-  spending = false,
-  review = false
-}: {
-  label: string;
-  complete: boolean;
-  spending?: boolean;
-  review?: boolean;
-}) {
-  const completeLabel = review ? "已完成" : spending ? "已确认" : "已保存快照";
-  const incompleteLabel = review ? "未完成" : spending ? "未确认" : "未保存";
-  return (
-    <Tag color={complete ? "green" : "default"}>
-      {label}：{complete ? completeLabel : incompleteLabel}
-    </Tag>
-  );
-}
-
-function SnapshotSectionTitle({ label, complete }: { label: string; complete: boolean }) {
-  return <Space size={8}><span>{label}</span><Tag color={complete ? "green" : "orange"}>{complete ? "已保存" : "该月未盘点"}</Tag></Space>;
-}
-
-function SnapshotEmpty({ complete, noun }: { complete: boolean; noun: string }) {
-  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={complete ? `该月没有${noun}记录` : `该月未盘点${noun}`} />;
 }
 
 function SettingsPage(props: PageProps) {
@@ -4823,20 +3714,18 @@ function TransactionFormFields({
 function AccountFormFields({
   accountTypes,
   members,
-  currentValueManaged,
   onSubmit
 }: {
   accountTypes: AccountTypeOption[];
   members: string[];
-  currentValueManaged: boolean;
   onSubmit: () => void;
 }) {
   return (
     <>
-      <Form.Item name="name" label="账户名称" rules={[{ required: true }]}>
+      <Form.Item name="name" label="资产名称" rules={[{ required: true }]}>
         <Input />
       </Form.Item>
-      <Form.Item name="type" label="账户类型" rules={[{ required: true }]}>
+      <Form.Item name="type" label="资产类型" rules={[{ required: true }]}>
         <Select
           showSearch
           placeholder="请选择账户类型"
@@ -4854,18 +3743,16 @@ function AccountFormFields({
       <Form.Item name="ownerName" label="归属" rules={[{ required: true }]}>
         <Select options={members.map((member) => ({ label: member, value: member }))} />
       </Form.Item>
-      <Form.Item
-        name="currentValue"
-        label={currentValueManaged ? "当前金额（由投资持仓自动汇总）" : "当前金额"}
-        rules={[{ required: true }]}
-      >
-        <InputNumber min={0} precision={2} className="full-width" disabled={currentValueManaged} />
+      <Form.Item name="currentValue" label="当前余额" rules={[{ required: true }]}>
+        <InputNumber min={0} precision={2} className="full-width" />
       </Form.Item>
-      {currentValueManaged ? (
-        <Form.Item name="cashBalance" label="账户现金余额" extra="总金额 = 账户现金余额 + 关联持仓市值">
-          <InputNumber min={0} precision={2} className="full-width" />
-        </Form.Item>
-      ) : null}
+      <Form.Item
+        name="cumulativeProfit"
+        label="累计收益（选填）"
+        rules={[{ pattern: new RegExp(`^${monthlyAssetAmountPattern}$`), message: "请输入金额，最多保留两位小数" }]}
+      >
+        <Input inputMode="decimal" placeholder="亏损填负数" />
+      </Form.Item>
       <Form.Item name="note" label="备注">
         <Input.TextArea rows={3} />
       </Form.Item>
@@ -4952,61 +3839,6 @@ function LiabilityFormFields({
       <Button type="primary" htmlType="button" onClick={onSubmit} block>
         保存
       </Button>
-    </>
-  );
-}
-
-function InvestmentProfileFormFields({ accounts }: { accounts: Account[] }) {
-  return (
-    <>
-      <Form.Item name="name" label="名称" rules={[{ required: true }]}>
-        <Input />
-      </Form.Item>
-      <Form.Item name="code" label="代码（可选）">
-        <Input placeholder="基金或股票代码" />
-      </Form.Item>
-      <Form.Item name="type" label="类型" rules={[{ required: true }]}>
-        <Select
-          options={[
-            { label: "基金", value: "fund" },
-            { label: "股票", value: "stock" },
-            { label: "ETF", value: "etf" }
-          ]}
-        />
-      </Form.Item>
-      <Form.Item name="accountId" label="所属账户" rules={[{ required: true }]}>
-        <Select options={accounts.map((account) => ({ label: account.name, value: account.id }))} />
-      </Form.Item>
-      <Form.Item name="note" label="备注">
-        <Input.TextArea rows={3} />
-      </Form.Item>
-    </>
-  );
-}
-
-function InvestmentValuationFormFields() {
-  return (
-    <>
-      <Form.Item name="marketValue" label="当前金额" rules={[{ required: true }]}>
-        <InputNumber min={0} precision={2} className="full-width" />
-      </Form.Item>
-      <Form.Item
-        name="profit"
-        label="持有收益"
-        dependencies={["marketValue"]}
-        rules={[
-          { required: true },
-          ({ getFieldValue }) => ({
-            validator: (_, value) => (
-              value == null || Number(value) <= Number(getFieldValue("marketValue"))
-                ? Promise.resolve()
-                : Promise.reject(new Error("持有收益不能大于当前金额"))
-            )
-          })
-        ]}
-      >
-        <InputNumber precision={2} className="full-width" placeholder="亏损请输入负数" />
-      </Form.Item>
     </>
   );
 }
@@ -5221,10 +4053,6 @@ function toSelectOption(category: Category) {
   return { label: category.name, value: category.name };
 }
 
-function isFundAccount(account: Account): boolean {
-  return account.type === "基金" || account.type === "fund";
-}
-
 function renderTransactionKind(kind: FinanceTransaction["kind"]) {
   const map = {
     expense: ["支出", "red"],
@@ -5234,14 +4062,6 @@ function renderTransactionKind(kind: FinanceTransaction["kind"]) {
   } as const;
   const [label, color] = map[kind];
   return <Tag color={color}>{label}</Tag>;
-}
-
-function renderChange(change: number | null): ReactNode {
-  if (change === null) return <Tag>初始</Tag>;
-  if (change === 0) return <Tag color="default">¥0.00</Tag>;
-  const color = change > 0 ? "red" : "green";
-  const sign = change > 0 ? "+" : "";
-  return <Tag color={color}>{sign}{formatMoney(change.toFixed(2))}</Tag>;
 }
 
 function renderAccountType(type: Account["type"]) {
@@ -5273,13 +4093,4 @@ function renderTransactionSource(source?: FinanceTransaction["source"]) {
   } as const;
   const item = source ? meta[source] : undefined;
   return item ? <Tag color={item.color}>{item.label}</Tag> : <Tag>未标记</Tag>;
-}
-
-function renderHoldingType(type: InvestmentHolding["type"]) {
-  const map = {
-    fund: "基金",
-    stock: "股票",
-    etf: "ETF"
-  };
-  return <Tag color="purple">{map[type]}</Tag>;
 }

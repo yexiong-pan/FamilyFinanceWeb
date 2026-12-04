@@ -614,7 +614,7 @@ body {
 }
 
 .expense-nature-section-heading {
-  margin-bottom: 8px;
+  margin-inline-start: auto;
 }
 
 .expense-nature-help-button {
@@ -1437,20 +1437,6 @@ button.expense-nature-summary:focus-visible {
 
 .compact-insight-card .ant-statistic-content {
   font-size: 20px;
-}
-
-.asset-insight-row {
-  margin-bottom: 16px;
-}
-
-.asset-allocation-section {
-  margin-bottom: 18px;
-  padding-bottom: 18px;
-  border-bottom: 2px solid #2c2c2c;
-}
-
-.asset-allocation-section .ant-typography {
-  margin: 0;
 }
 
 .liability-bullet-chart {
@@ -2638,19 +2624,6 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
   font-size: 14px;
 }
 
-.snapshot-statuses .ant-tag {
-  margin-inline-end: 0;
-}
-
-.snapshot-metric-card {
-  height: 100%;
-}
-
-.snapshot-metric-card .ant-statistic-content {
-  font-size: 22px;
-  font-weight: 650;
-}
-
 .checkup-list {
   display: grid;
 }
@@ -2742,8 +2715,274 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
   color: #c92a2a;
 }
 
-.checkup-tabs > .ant-tabs-nav {
-  margin-bottom: 16px;
+.asset-checkup-nav {
+  padding-block-end: 12px;
+  border-block-end: 1px solid rgba(0, 0, 0, 0.16);
+}
+
+.asset-month-card {
+  width: 100%;
+}
+
+.asset-month-toolbar {
+  margin-block-end: 16px;
+}
+
+.asset-month-progress {
+  display: block;
+  margin-block-start: 3px;
+}
+
+.asset-month-alert {
+  margin-block-end: 12px;
+}
+
+.asset-month-table-wrap {
+  container-type: inline-size;
+}
+
+.asset-month-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.asset-month-table :is(th, td) {
+  padding: 10px 12px;
+  border-block-end: 1px solid rgba(0, 0, 0, 0.12);
+  text-align: start;
+}
+
+.asset-month-table thead {
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.asset-trend-filter {
+  max-inline-size: 100%;
+}
+
+.asset-trend-filter label {
+  flex: none;
+}
+
+.asset-trend-filter .ant-select {
+  min-inline-size: 7rem;
+  max-inline-size: min(15rem, 65vw);
+}
+
+.asset-trend-assets {
+  width: 8rem;
+}
+
+.asset-trend-filter > .ant-btn-link {
+  padding-inline: 0;
+}
+
+.asset-trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.asset-trend-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.asset-trend-legend li span {
+  width: 12px;
+  height: 3px;
+  border-radius: 1px;
+}
+
+.asset-trend-figure {
+  margin: 16px 0;
+}
+
+.asset-trend-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin-block-end: 8px;
+}
+
+.asset-trend-caption strong {
+  display: block;
+  font-size: clamp(1.15rem, 3vw, 1.55rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.asset-trend-details {
+  border-block-start: 1px solid rgba(0, 0, 0, 0.12);
+  padding-block-start: 8px;
+}
+
+.asset-trend-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 6px;
+}
+
+.asset-history-scroll {
+  max-inline-size: 100%;
+  max-block-size: 65vh;
+  overflow: auto;
+  container-type: inline-size;
+}
+
+.asset-history-table {
+  inline-size: max-content;
+  min-inline-size: 100%;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.asset-history-table :is(th, td) {
+  padding: 10px 12px;
+  text-align: end;
+  border-block-end: 1px solid #e1e4e1;
+  white-space: nowrap;
+}
+
+.asset-history-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  vertical-align: bottom;
+  background: #f5f6f5;
+}
+
+.asset-history-table thead th span {
+  display: block;
+  max-inline-size: 16rem;
+  min-inline-size: 8rem;
+  margin-inline-start: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.asset-history-table tr > th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  text-align: start;
+  border-inline-end: 1px solid #e1e4e1;
+}
+
+.asset-history-table tbody th {
+  background: white;
+}
+
+.asset-history-table thead th:first-child {
+  z-index: 3;
+}
+
+.asset-history-table small {
+  display: block;
+  color: #555;
+}
+
+.asset-month-table tbody th {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.asset-month-table tbody small {
+  display: block;
+  color: rgba(0, 0, 0, 0.58);
+  font-weight: normal;
+}
+
+.asset-month-table td .ant-input {
+  max-inline-size: 12rem;
+  font-size: 1rem;
+}
+
+.asset-entry-card th:first-child {
+  width: 27%;
+}
+
+.asset-entry-card th:last-child {
+  width: 17%;
+}
+
+.asset-cell-label {
+  display: none;
+}
+
+.asset-month-actions {
+  margin-block-start: 16px;
+}
+
+.asset-save-notice:not(:empty) {
+  margin-block-start: 12px;
+  color: #2e6200;
+}
+
+.asset-change-positive {
+  color: #a82020;
+}
+
+@container (width < 500px) {
+  .asset-month-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .asset-month-table,
+  .asset-month-table tbody,
+  .asset-month-table tr {
+    display: block;
+  }
+
+  .asset-month-table tr {
+    padding: 8px 10px;
+    border-block-end: 1px solid rgba(0, 0, 0, 0.12);
+  }
+
+  .asset-month-table :is(th, td) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 0;
+    border: 0;
+  }
+
+  .asset-month-table td .ant-input {
+    max-inline-size: min(58%, 12rem);
+    min-block-size: 48px;
+  }
+
+  .asset-cell-label {
+    display: inline;
+    color: rgba(0, 0, 0, 0.62);
+  }
+
+  .asset-entry-card :is(th:first-child, th:last-child) {
+    width: auto;
+  }
+
+  .asset-entry-card tbody th {
+    display: block;
+  }
+
+  .asset-entry-card .asset-empty-cell,
+  .asset-entry-card .asset-action-cell .asset-cell-label {
+    display: none;
+  }
+
+  .asset-entry-card .asset-action-cell {
+    justify-content: flex-end;
+  }
 }
 
 .full-width {
@@ -2880,6 +3119,16 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
     height: 32px;
   }
 
+  .app-header--checkup {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-inline: 8px;
+  }
+
+  .app-header--checkup .ant-picker {
+    width: 112px;
+  }
+
   .month-navigation {
     height: 32px;
   }
@@ -2906,19 +3155,6 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
 
   .app-content .ant-card-body {
     padding: 12px;
-  }
-
-  .snapshot-metric-card .ant-card-body {
-    padding: 10px;
-  }
-
-  .snapshot-metric-card .ant-statistic-title {
-    min-height: 36px;
-    font-size: 12px;
-  }
-
-  .snapshot-metric-card .ant-statistic-content {
-    font-size: 16px;
   }
 
   .checkup-page .metric-card .ant-statistic-content {
@@ -3625,4 +3861,91 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
     grid-column: 2;
     grid-row: 1;
   }
+}
+
+.spending-card .cashflow-view-switcher {
+  border-block-end: 1px solid #e3e7e1;
+}
+
+.spending-card .cashflow-view-switcher .ant-segmented {
+  padding: 0;
+  background: transparent;
+}
+
+.spending-card .cashflow-view-switcher .ant-segmented-thumb {
+  display: none;
+}
+
+.spending-card .cashflow-view-switcher .ant-segmented-item {
+  border-radius: 0;
+  border-block-end: 2px solid transparent;
+  color: #636a65;
+}
+
+.spending-card .cashflow-view-switcher .ant-segmented-item:has(input:checked) {
+  color: #225b38;
+  border-block-end-color: #30734b;
+  background: transparent;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.spending-card .cashflow-view-switcher .ant-segmented-item-label {
+  padding: 0 14px 5px;
+}
+
+.expense-filterbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  padding: 3px 8px 9px 3px;
+}
+
+.expense-filterbar > * {
+  flex: none;
+}
+
+.expense-filterbar > .ant-select {
+  inline-size: 120px;
+}
+
+.expense-filterbar > .ant-select-multiple {
+  block-size: var(--ant-control-height, 40px);
+}
+
+.expense-filterbar .ant-select-multiple .ant-select-content {
+  flex-wrap: nowrap;
+}
+
+.expense-trend-table {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.expense-trend-table table {
+  width: 100%;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-trend-table caption {
+  caption-side: top;
+  text-align: start;
+  font-weight: 600;
+}
+
+.expense-trend-table :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #ddd);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.expense-trend-table th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--ant-color-bg-container, white);
+  text-align: start;
 }

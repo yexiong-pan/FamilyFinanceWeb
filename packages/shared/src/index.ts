@@ -31,6 +31,7 @@ export interface Account {
   purpose?: AssetPurpose;
   ownerName: string;
   currentValue: MoneyAmount;
+  cumulativeProfit?: MoneyAmount | null;
   cashBalance?: MoneyAmount;
   snapshotStatus?: FinancialSnapshotStatus;
   note?: string;
@@ -65,6 +66,13 @@ export interface TransactionPageFilter {
   max?: number;
   sortBy?: "date" | "amount";
   sortOrder?: "asc" | "desc";
+}
+
+export interface MonthlyCategoryExpense {
+  month: string;
+  memberName: string;
+  categoryName: string;
+  amount: MoneyAmount;
 }
 
 export interface TransactionPage {
@@ -190,6 +198,32 @@ export interface MonthlyAssetSnapshotItem {
   change?: MoneyAmount;
 }
 
+export const monthlyAssetAmountPattern = String.raw`-?\d{1,13}(?:\.\d{1,2})?`;
+export const monthlyAssetHistoryPeriods = [3, 6, 12, 24] as const;
+export type MonthlyAssetHistoryPeriod = typeof monthlyAssetHistoryPeriods[number];
+
+export interface MonthlyAssets {
+  month: string;
+  savedAt: string | null;
+  total: MoneyAmount | null;
+  cumulativeProfit?: MoneyAmount;
+  accounts: Array<{
+    id: string;
+    name: string;
+    ownerName: string;
+    balance: MoneyAmount | null;
+    previousBalance: MoneyAmount | null;
+    cumulativeProfit?: MoneyAmount;
+    recordable?: boolean;
+  }>;
+}
+
+export interface SaveMonthlyAssetsInput {
+  month: string;
+  savedAt: string | null;
+  balances: Array<{ accountId: string; value: MoneyAmount; cumulativeProfit?: MoneyAmount | null }>;
+}
+
 export interface MonthlyLiabilitySnapshotItem {
   liabilityId: string;
   liabilityName: string;
@@ -251,6 +285,7 @@ export interface YearlyReportMonth {
   totalAssets?: MoneyAmount;
   totalLiabilities?: MoneyAmount;
   netAssets?: MoneyAmount;
+  assetCumulativeProfit?: MoneyAmount;
   investmentMarketValue?: MoneyAmount;
   investmentProfit?: MoneyAmount;
 }
@@ -265,6 +300,7 @@ export interface YearlyReportData {
     yearEndNetAssets?: MoneyAmount;
     netAssetsChange?: MoneyAmount;
     yearEndSnapshotMonth?: string;
+    yearEndAssetCumulativeProfit?: MoneyAmount;
     yearEndInvestmentMarketValue?: MoneyAmount;
     yearEndInvestmentProfit?: MoneyAmount;
   };
@@ -333,6 +369,7 @@ export interface BudgetUsage {
 
 export interface DashboardSummary {
   totalAssets: MoneyAmount;
+  assetCumulativeProfit?: MoneyAmount;
   totalLiabilities: MoneyAmount;
   netAssets: MoneyAmount;
   monthlyExpense: MoneyAmount;

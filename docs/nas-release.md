@@ -162,6 +162,81 @@ ssh -t family-finance-nas \
   --format=custom --no-owner --no-acl > \$HOME/family-finance-before-${VERSION}.dump"
 ```
 
+### 旧投资转独立资产
+
+这个版本通过显式命令将每笔持仓转为独立资产账户。API 启动和普通镜像升级只同步表结构。迁移从目标数据库读取数据，默认处理应用使用的 `default-family`，其他家庭可传 `--family=家庭ID`。历史交易继续引用已归档的源账户，基金代码和持仓备注可在新资产备注中查看。
+
+**首次发布此变更时，用以下步骤替代常规发布的第 5 步。** 在 NAS 上加载第 4 步上传的离线镜像，确认新旧两个版本标签都在。下面命令在同一个 NAS Shell 中执行。
+
+```sh
+set -eu
+umask 077
+: "${VERSION:?先设置本次发布的镜像版本}"
+cd /volume1/docker/family-finance/app
+docker_bin=/var/packages/ContainerManager/target/usr/bin/docker
+nas() { sudo "$docker_bin" compose -p family-finance-nas -f docker-compose.yml "$@"; }
+db() { nas exec -T postgres "$@"; }
+sudo -v
+gzip -t "$HOME/family-finance-${VERSION}-amd64.tar.gz"
+gzip -dc "$HOME/family-finance-${VERSION}-amd64.tar.gz" | sudo "$docker_bin" load
+test "$(sudo "$docker_bin" image inspect -f '{{.Id}}' family-finance-nas-api:latest)" = \
+     "$(sudo "$docker_bin" image inspect -f '{{.Id}}' family-finance-nas-api:${VERSION})"
+test "$(sudo "$docker_bin" image inspect -f '{{.Id}}' family-finance-nas-web:latest)" = \
+     "$(sudo "$docker_bin" image inspect -f '{{.Id}}' family-finance-nas-web:${VERSION})"
+
+nas stop web api
+backup=$(mktemp "$HOME/before-investment-split-XXXXXX")
+db pg_dump -U family_finance -d family_finance -Fc --no-owner --no-acl > "$backup"
+printf '发布前备份 %s\n' "$backup"
+rehearsal=asset_split_check_$(date +%Y%m%d%H%M%S)
+db createdb -U family_finance "$rehearsal"
+db pg_restore -U family_finance -d "$rehearsal" --clean --if-exists --exit-on-error --single-transaction < "$backup"
+```
+
+先在恢复出的副本演练。一次性 API 容器使用新镜像，连接地址继承 Compose 配置，仅替换数据库名。预检输出数据库、家庭、每个账户待建资产数、保留汇总的月份及阻塞原因。首次应用后再运行一次，预期 `applied: 0`。
+
+```sh
+nas run --rm -T --no-deps -e REHEARSAL_DB="$rehearsal" api sh -ec '
+  DATABASE_URL=$(node -e "const u=new URL(process.env.DATABASE_URL); u.pathname=process.env.REHEARSAL_DB; process.stdout.write(u.href)")
+  export DATABASE_URL
+  npm run prisma:push -w @family-finance/api -- --skip-generate
+  node apps/api/dist/scripts/split-investment-assets.js
+  node apps/api/dist/scripts/split-investment-assets.js --apply
+  node apps/api/dist/scripts/split-investment-assets.js --apply
+'
+```
+
+检查副本结果后，在维护窗口内使用同一镜像对正式库同步表结构、预检、执行并复核。发现未分配现金、累计收益差额、已关闭持仓或关联定期收支时，命令会输出原因并整体退出。历史月份只有账户合计时保留原金额，有可核对的逐项明细时才替换该月汇总快照。本月已确认合计等于当前市值、持仓在确认后未更新且当月没有持仓快照时，可用当前持仓拆分本月余额。所有写入和逐日总额核对在同一事务中完成。
+
+```sh
+nas run --rm -T --no-deps api npm run prisma:push -w @family-finance/api -- --skip-generate
+nas run --rm -T --no-deps api node apps/api/dist/scripts/split-investment-assets.js
+nas run --rm -T --no-deps api node apps/api/dist/scripts/split-investment-assets.js --apply
+nas run --rm -T --no-deps api node apps/api/dist/scripts/split-investment-assets.js
+nas up -d --no-build --pull never --force-recreate api web
+nas ps
+```
+
+验证资产清单、历史合计和月度收益后，用 `db dropdb -U family_finance "$rehearsal"` 清理演练库，保留备份。副本演练失败时可直接用 `nas start api web` 恢复原容器。正式库应用失败时，数据事务会回滚，新增的表结构仍在。若需要恢复发布前的完整状态，在恢复业务写入前停止 API/Web 并执行以下步骤。若已经发生新业务写入，先单独核对这些变更。
+
+```sh
+nas stop web api
+restore_db=asset_split_restore_$(date +%Y%m%d%H%M%S)
+previous_db=asset_split_before_rollback_$(date +%Y%m%d%H%M%S)
+db createdb -U family_finance "$restore_db"
+db pg_restore -U family_finance -d "$restore_db" --clean --if-exists --exit-on-error --single-transaction < "$backup"
+db psql -v ON_ERROR_STOP=1 -U family_finance -d postgres -c \
+  "ALTER DATABASE family_finance RENAME TO $previous_db"
+if ! db psql -v ON_ERROR_STOP=1 -U family_finance -d postgres -c \
+  "ALTER DATABASE $restore_db RENAME TO family_finance"; then
+  db psql -v ON_ERROR_STOP=1 -U family_finance -d postgres -c \
+    "ALTER DATABASE $previous_db RENAME TO family_finance"
+  exit 1
+fi
+```
+
+按本文“回滚”一节切回上一版本镜像，再启动并验证。原迁移后数据库也保留在 `$previous_db` 中。
+
 ### 发布时执行一次性 SQL
 
 SQL 必须在 `scripts/nas/` 中、可审查、可重复执行。不要把 SQL 内嵌在 SSH 命令中。

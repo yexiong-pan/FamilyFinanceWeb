@@ -13,9 +13,13 @@ import type {
   InvestmentValuationInput,
   Liability,
   LiabilityRepaymentRecord,
+  MonthlyCategoryExpense,
+  MonthlyAssets,
+  MonthlyAssetHistoryPeriod,
   MonthlyReviewStatus,
   MonthlySnapshotData,
   MoneyAmount,
+  SaveMonthlyAssetsInput,
   TransactionPage,
   TransactionPageFilter
 } from "@family-finance/shared";
@@ -60,6 +64,9 @@ export interface FinanceRepository {
   deleteCategoryMapping(id: string): Promise<void>;
   listAccounts(): Promise<Account[]>;
   listAccountsForMonth(month: string): Promise<Account[]>;
+  getMonthlyAssets(month: string): Promise<MonthlyAssets>;
+  getMonthlyAssetHistory(end: string, period: MonthlyAssetHistoryPeriod): Promise<MonthlyAssets[]>;
+  saveMonthlyAssets(input: SaveMonthlyAssetsInput): Promise<MonthlyAssets>;
   listAssetTrend(): Promise<AssetTrendPoint[]>;
   createAccount(input: CreateAccountInput): Promise<Account>;
   updateAccount(id: string, input: UpdateAccountInput, month?: string): Promise<Account>;
@@ -69,6 +76,7 @@ export interface FinanceRepository {
   deleteSnapshot(id: string): Promise<void>;
   deleteAccount(id: string): Promise<void>;
   listTransactions(filter?: { month?: string }): Promise<FinanceTransaction[]>;
+  listMonthlyCategoryExpenses(endMonth: string): Promise<MonthlyCategoryExpense[]>;
   listTransactionsPage(filter: TransactionPageFilter): Promise<TransactionPage>;
   listTransactionsForYear(year: string): Promise<FinanceTransaction[]>;
   createTransaction(input: CreateTransactionInput): Promise<FinanceTransaction>;

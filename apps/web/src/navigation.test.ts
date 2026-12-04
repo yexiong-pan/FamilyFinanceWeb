@@ -54,7 +54,8 @@ describe("page navigation paths", () => {
     expect(pathForRoute({ page: "checkup", tab: "assets" })).toBe("/checkup/assets");
     expect(pathForRoute({ page: "checkup", tab: "safety" })).toBe("/checkup/safety");
     expect(pathForRoute({ page: "checkup", tab: "liabilities" })).toBe("/checkup/liabilities");
-    expect(pathForRoute({ page: "checkup", tab: "investments" })).toBe("/checkup/investments");
+    expect(routeFromPath("/checkup/accounts")).toEqual({ page: "checkup", tab: "assets" });
+    expect(routeFromPath("/checkup/investments")).toEqual({ page: "checkup", tab: "assets" });
     expect(pathForRoute({ page: "checkup", tab: "history" })).toBe("/checkup/history");
     expect(pathForRoute({ page: "mortgage", tab: "overview" })).toBe("/mortgage/overview");
     expect(pathForRoute({ page: "mortgage", tab: "plan" })).toBe("/mortgage/plan");
@@ -89,7 +90,7 @@ describe("page navigation paths", () => {
     expect(routeForMonthlyReview("spending")).toEqual({ page: "spending", tab: "details" });
     expect(routeForMonthlyReview("assets")).toEqual({ page: "checkup", tab: "assets" });
     expect(routeForMonthlyReview("liabilities")).toEqual({ page: "checkup", tab: "liabilities" });
-    expect(routeForMonthlyReview("investments")).toEqual({ page: "checkup", tab: "investments" });
+    expect(routeForMonthlyReview("investments")).toEqual({ page: "checkup", tab: "assets" });
   });
 
   it("moves to adjacent months across year boundaries", () => {
