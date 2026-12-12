@@ -1,10 +1,11 @@
+import { FinanceModule } from "../finance/finance.module";
 import { Module } from "@nestjs/common";
-import { PrismaService } from "../prisma.service";
 import { CalendarController } from "./calendar.controller";
 import { CalendarService } from "./calendar.service";
 
 @Module({
+  imports: [FinanceModule],
   controllers: [CalendarController],
-  providers: [PrismaService, CalendarService]
+  providers: [CalendarService]
 })
 export class CalendarModule {}

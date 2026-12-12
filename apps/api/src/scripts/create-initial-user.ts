@@ -21,10 +21,10 @@ async function main(): Promise<void> {
     const member = await prisma.familyMember.upsert({
       where: { familyId_name: { familyId: FAMILY_ID, name: memberName } },
       create: { familyId: FAMILY_ID, name: memberName, role: "OWNER" },
-      update: {}
+      update: { role: "OWNER", archivedAt: null }
     });
     const user = await prisma.user.create({
-      data: { email: email.trim().toLowerCase(), displayName: member.name, passwordHash: await hashPassword(password) }
+      data: { role: "OWNER", email: email.trim().toLowerCase(), displayName: member.name, passwordHash: await hashPassword(password) }
     });
     await prisma.familyMember.update({ where: { id: member.id }, data: { userId: user.id } });
     console.log(`已创建首个登录用户：${user.email}（绑定 ${member.name}）`);

@@ -64,6 +64,7 @@ import type {
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 export interface AuthUser {
+  role?: "OWNER" | "MEMBER";
   userId: string;
   familyId: string;
   memberId: string;
@@ -116,6 +117,7 @@ export interface CategoryMapping {
 }
 
 export interface AppData {
+  archivedMembers?: FamilyMemberInfo[];
   summary: DashboardSummary;
   members: string[];
   familyMembers: FamilyMemberInfo[];
@@ -131,55 +133,125 @@ export interface AppData {
   financialSafety: FinancialSafetyData;
 }
 
-export async function loadAppData(
-  month: string,
-  options: {
-    includeTransactions?: boolean;
-    includeExpenseTrend?: boolean;
-    includeMonthlyReviewDetail?: boolean;
-    includeFinancialSafety?: boolean;
-    useLiveAccounts?: boolean;
-  } = {}
-): Promise<AppData> {
-  const [summary, familyMembers, accountTypes, categories, categoryMappings, accounts, transactions, expenseTrend, liabilities, monthlyReview, monthlyReviewDetail, financialSafety] =
-    await Promise.all([
-      getJson<DashboardSummary>(`/dashboard/summary?month=${month}`),
-      getJson<FamilyMemberInfo[]>("/family-members"),
-      getJson<AccountTypeOption[]>("/account-types"),
-      getJson<Category[]>("/categories"),
-      getJson<CategoryMapping[]>("/category-mappings"),
-      getJson<Account[]>(options.useLiveAccounts ? "/accounts" : `/accounts?month=${month}`),
-      options.includeTransactions === false
-        ? Promise.resolve([] as FinanceTransaction[])
-        : getJson<FinanceTransaction[]>(`/transactions?month=${month}`),
-      options.includeExpenseTrend
-        ? getJson<MonthlyCategoryExpense[]>(`/transactions/expense-trend?month=${month}`)
-        : [],
-      getJson<Liability[]>(`/liabilities?month=${month}`),
-      getJson<MonthlyReviewStatus>(`/monthly-review?month=${month}`),
-      options.includeMonthlyReviewDetail
-        ? getJson<MonthlyReviewDetail>(`/monthly-review/detail?month=${month}`)
-        : Promise.resolve(emptyMonthlyReviewDetail(month)),
-      options.includeFinancialSafety
-        ? getJson<FinancialSafetyData>(`/financial-safety?month=${month}`)
-        : Promise.resolve(emptyFinancialSafety(month))
-    ]);
+const emptySummary: DashboardSummary = {
+  totalAssets: "0.00",
+  totalLiabilities: "0.00",
+  netAssets: "0.00",
+  monthlyExpense: "0.00",
+  monthlyIncome: "0.00",
+  monthlyBalance: "0.00",
+  monthlyDebtPayment: "0.00",
+  monthlyDebtCashPayment: "0.00",
+  monthlyProvidentFundOffset: "0.00",
+  mortgageCashflows: [],
+  investmentMarketValue: "0.00",
+  investmentCost: "0.00",
+  investmentProfit: "0.00",
+  investmentProfitRate: 0,
+  categoryBreakdown: [],
+  liabilityBreakdown: [],
+  memberBreakdown: [],
+  budgetUsages: []
+};
 
+export const emptyData: AppData = {
+  summary: emptySummary,
+  members: [],
+  familyMembers: [],
+  accountTypes: [],
+  categories: [],
+  categoryMappings: [],
+  accounts: [],
+  transactions: [],
+  expenseTrend: [],
+  liabilities: [],
+  monthlyReview: {
+    month: "",
+    spending: false,
+    income: false,
+    assets: false,
+    liabilities: false,
+    investments: false,
+    review: false
+  },
+  monthlyReviewDetail: {
+    month: "",
+    state: "draft",
+    status: {
+      income: false,
+      spending: false,
+      assets: false,
+      liabilities: false,
+      investments: false,
+      review: false
+    },
+    content: {},
+    checks: [],
+    changes: [],
+    actions: []
+  },
+  financialSafety: {
+    settings: {
+      emergencyReserve: "0.00",
+      plannedMonthlySavings: "0.00",
+      liquidAccountIds: []
+    },
+    recurringCashflows: [],
+    summary: {
+      month: "",
+      asOfDate: "",
+      liquidAmount: "0.00",
+      expectedIncome: "0.00",
+      requiredExpenses: "0.00",
+      debtPayments: "0.00",
+      mortgageProvidentFundOffset: "0.00",
+      plannedSavings: "0.00",
+      emergencyReserve: "0.00",
+      safeToSpend: "0.00",
+      shortfall: "0.00",
+      confidence: "insufficient",
+      confidenceIssues: [],
+      upcomingObligations: []
+    }
+  }
+};
+
+export async function loadAppData(month: string, page: import("../navigation").PageKey, tab: string, owner: boolean): Promise<AppData> {
+  const cashflow = page === "spending" || page === "income";
+  const report = page === "report" && tab === "monthly";
+  const settings = page === "settings";
+  const assets = page === "checkup" && tab === "assets";
+  const liabilities = page === "checkup" && tab === "liabilities";
+  const safety = page === "checkup" && tab === "safety";
+  const [familyMembers, archivedMembers, summary, accountTypes, categories, categoryMappings, accounts,
+    transactions, expenseTrend, debts, review, detail, financialSafety] = await Promise.all([
+    getJson<FamilyMemberInfo[]>("/family-members"),
+    settings && owner ? getJson<FamilyMemberInfo[]>("/family-members/archived") : [],
+    report || cashflow || liabilities ? getJson<DashboardSummary>(`/dashboard/summary?month=${month}`) : emptySummary,
+    settings || assets ? getJson<AccountTypeOption[]>("/account-types") : [],
+    settings || cashflow || report || safety ? getJson<Category[]>("/categories") : [],
+    settings || page === "spending" ? getJson<CategoryMapping[]>("/category-mappings") : [],
+    assets || page === "mortgage" ? getJson<Account[]>("/accounts") :
+      cashflow || safety ? getJson<Account[]>(`/accounts?month=${month}`) : [],
+    report || (cashflow && tab === "summary") ? getJson<FinanceTransaction[]>(`/transactions?month=${month}`) : [],
+    report || (page === "spending" && tab === "trend") ? getJson<MonthlyCategoryExpense[]>(`/transactions/expense-trend?month=${month}`) : [],
+    liabilities ? getJson<Liability[]>(`/liabilities?month=${month}`) : [],
+    liabilities || cashflow ? getJson<MonthlyReviewStatus>(`/monthly-review?month=${month}`) : emptyData.monthlyReview,
+    report ? getJson<MonthlyReviewDetail>(`/monthly-review/detail?month=${month}`) : emptyMonthlyReviewDetail(month),
+    report || safety ? getJson<FinancialSafetyData>(`/financial-safety?month=${month}`) : emptyFinancialSafety(month)
+  ]);
+  if (report && summary.position && summary.position.revision !== (detail.status.revision ?? 0)) {
+    throw new Error("月度数据已改变，请重新加载");
+  }
   return {
-    summary,
-    members: familyMembers.map((member) => member.name),
-    familyMembers,
-    accountTypes,
-    categories,
-    categoryMappings,
-    accounts,
-    transactions,
-    expenseTrend,
-    liabilities,
-    monthlyReview,
-    monthlyReviewDetail,
-    financialSafety
+    summary, members: familyMembers.map(member => member.name), familyMembers, archivedMembers,
+    accountTypes, categories, categoryMappings, accounts, transactions, expenseTrend, liabilities: debts,
+    monthlyReview: report ? { ...detail.status, month } : review, monthlyReviewDetail: detail, financialSafety
   };
+}
+
+export async function restoreMember(id: string) {
+  return postJson(`/family-members/${id}/restore`, {});
 }
 
 function emptyMonthlyReviewDetail(month: string): MonthlyReviewDetail {
@@ -228,6 +300,16 @@ function emptyFinancialSafety(month: string): FinancialSafetyData {
   };
 }
 
+export async function getEntryOptions(month:string) {
+  const [accounts,categories] = await Promise.all([getJson<Account[]>(`/accounts?month=${month}`), getJson<Category[]>("/categories")]);
+  return {accounts,categories};
+}
+
+export async function getSearchRecords(month:string) {
+  const [transactions,calendar]=await Promise.all([getJson<FinanceTransaction[]>(`/transactions?month=${month}`), getCalendarData("month", month)]);
+  return {transactions,days:calendar.days};
+}
+
 export async function getTransactionPage(query: string): Promise<TransactionPage> {
   return getJson<TransactionPage>(`/transactions/page?${query}`);
 }
@@ -263,6 +345,10 @@ export async function getMortgagePlanning(month: string): Promise<MortgagePlanni
 
 export async function getMortgageMonthlyRepayments(month: string): Promise<MortgageMonthlyRepayment[]> {
   return getJson<MortgageMonthlyRepayment[]>(`/mortgages/monthly-repayments?month=${month}`);
+}
+
+export function reverseMortgagePayment(mortgageId: string, paymentId: string) {
+  return postJson(`/mortgages/${mortgageId}/monthly-repayments/${paymentId}/reverse`, {});
 }
 
 export async function confirmMortgageMonthlyRepayment(mortgageId: string, input: ConfirmMortgageMonthlyRepaymentInput): Promise<MortgageMonthlyRepayment> {
@@ -414,6 +500,16 @@ export async function deleteTransaction(id: string): Promise<void> {
   return del(`/transactions/${id}`);
 }
 
+export interface ImportPreview {
+  id: string; source: string; date: string; months: string[]; count: number; protected: number; version: string;
+}
+export function listImportPreviews() {
+  return getJson<ImportPreview[]>("/transaction-imports");
+}
+export function undoImport(job: ImportPreview) {
+  return postJson<{ count: number }>(`/transaction-imports/${job.id}/undo`, { version: job.version });
+}
+
 export async function importTransactions(payload: {
   accountId?: string;
   memberName: string;
@@ -501,6 +597,10 @@ export async function deleteMonthlyReviewAction(id: string): Promise<void> {
 
 export async function getYearlyReport(year: string): Promise<YearlyReportData> {
   return getJson(`/reports/yearly?year=${encodeURIComponent(year)}`);
+}
+
+export function getTodayTodos() {
+  return getJson<Pick<import("@family-finance/shared").CalendarDaySummary, "date" | "entries" | "followups"> & {weightRecordedMemberIds?:string[]}>("/calendar/today");
 }
 
 export async function getCalendarData(
@@ -614,6 +714,7 @@ export type RecurringCashflowInput = {
   accountId?: string;
   categoryId?: string;
   expenseNature?: ExpenseNature;
+  includedThroughMonth?: string;
   startMonth?: string;
   endMonth?: string;
   isActive?: boolean;

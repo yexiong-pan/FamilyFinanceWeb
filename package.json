@@ -16,15 +16,15 @@
     "dev:mcp": "npm run dev -w @family-finance/mcp",
     "nas:config": "docker compose -p family-finance-nas -f docker-compose.yml config",
     "nas:build": "docker compose -p family-finance-nas -f docker-compose.yml build",
-    "nas:up": "docker compose -p family-finance-nas -f docker-compose.yml up -d --build",
+    "nas:up": "bash scripts/nas/start.sh",
     "nas:down": "docker compose -p family-finance-nas -f docker-compose.yml down",
     "build": "npm run build --workspaces --if-present",
     "build:mcp": "npm run build -w @family-finance/mcp",
     "test": "npm run test --workspaces --if-present",
-    "test:e2e": "playwright test",
+    "test:e2e": "bash scripts/test-isolated.sh",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "db:generate": "npm run prisma:generate -w @family-finance/api",
-    "db:migrate": "npm run prisma:migrate -w @family-finance/api"
+    "db:migrate": "npm run prisma:deploy -w @family-finance/api"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

@@ -370,6 +370,7 @@ function createRepository(): FinanceRepository {
       member.icon = input.icon;
       return member;
     },
+    async restoreMember() {},
     async deleteMember(id: string) {
       const index = familyMembers.findIndex((item) => item.id === id);
       if (index >= 0) familyMembers.splice(index, 1);

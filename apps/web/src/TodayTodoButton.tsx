@@ -1,44 +1,40 @@
 import {
   CalendarOutlined,
-  CheckCircleOutlined,
+  BellOutlined,
   CreditCardOutlined,
   MedicineBoxOutlined,
   RightOutlined,
   ScheduleOutlined
 } from "@ant-design/icons";
-import type { CalendarDaySummary } from "@family-finance/shared";
+
 import { Button, Empty, Popover, Spin, Typography } from "antd";
 import dayjs from "dayjs";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { getCalendarData } from "./api/client";
-import {
-  buildTodayTodos,
-  todayTodoCount,
-  type TodayTodoKind
-} from "./data/today-todos";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { getTodayTodos } from "./api/client";
+import { buildTodayTodos, todayTodoCount, type TodayTodoKind } from "./data/today-todos";
 
 const { Text } = Typography;
 
-export function TodayTodoButton({
-  refreshKey,
-  onOpenCalendar
-}: {
-  refreshKey: number;
-  onOpenCalendar(): void;
-}) {
-  const [open, setOpen] = useState(false);
+export function useTodayTodos(refreshKey: number) {
   const [loading, setLoading] = useState(true);
-  const [day, setDay] = useState<CalendarDaySummary>();
-  const today = dayjs().format("YYYY-MM-DD");
+  const [day, setDay] = useState<Awaited<ReturnType<typeof getTodayTodos>>>();
+  const [failed, setFailed] = useState(false);
+  const sequence = useRef(0);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
   const load = useCallback(async () => {
+    const id = ++sequence.current;
+    setFailed(false);
     setLoading(true);
     try {
-      const data = await getCalendarData("month", today.slice(0, 7));
-      setDay(data.days.find((candidate) => candidate.date === today));
+      const data = await getTodayTodos();
+      if (id === sequence.current) setDay(data);
     } catch {
-      setDay(undefined);
+      if (id === sequence.current) {
+        setDay(undefined);
+        setFailed(true);
+      }
     } finally {
-      setLoading(false);
+      if (id === sequence.current) setLoading(false);
     }
   }, [today]);
 
@@ -47,6 +43,18 @@ export function TodayTodoButton({
   }, [load, refreshKey]);
 
   const todos = useMemo(() => buildTodayTodos(day), [day]);
+  return { today, day, todos, loading, failed, load };
+}
+
+export function TodayTodoButton({
+  state,
+  onOpenCalendar
+}: {
+  state: ReturnType<typeof useTodayTodos>;
+  onOpenCalendar(): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { today, todos, failed, loading, load } = state;
   const count = todayTodoCount(todos);
   const content = (
     <div className="today-todo-popover">
@@ -59,10 +67,14 @@ export function TodayTodoButton({
             </Text>
           </div>
         </div>
-        <span className={`today-todo-summary-count ${count ? "has-items" : ""}`}>{count} 项</span>
+        <span className={`today-todo-summary-count ${count ? "has-items" : ""}`}>
+          {failed ? "未加载" : count + " 项"}
+        </span>
       </div>
       <Spin spinning={loading} size="small">
-        {todos.length ? (
+        {failed ? (
+          <Button onClick={() => void load()}>待办未加载，点击重试</Button>
+        ) : todos.length ? (
           <div className="today-todo-list">
             {todos.map((todo) => (
               <div className="today-todo-item" key={todo.id}>
@@ -110,17 +122,16 @@ export function TodayTodoButton({
     >
       <Button
         className={`today-todo-trigger ${count ? "has-items" : "is-empty"}`}
-        icon={<CheckCircleOutlined />}
-        aria-label={`今日待办，${count}项`}
+        icon={<BellOutlined />}
+        aria-label={failed ? "今日待办未加载" : `今日待办，${count}项`}
       >
-        <span className="today-todo-label">今日待办</span>
-        <span className="today-todo-count">{count}</span>
+        {(count > 0 || failed) && <span className="today-todo-count">{failed ? "!" : count}</span>}
       </Button>
     </Popover>
   );
 }
 
-function todayTodoIcon(kind: TodayTodoKind): ReactNode {
+export function todayTodoIcon(kind: TodayTodoKind): ReactNode {
   if (kind === "liability") return <CreditCardOutlined />;
   if (kind === "medication") return <MedicineBoxOutlined />;
   if (kind === "followup") return <ScheduleOutlined />;

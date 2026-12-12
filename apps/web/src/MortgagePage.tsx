@@ -1,12 +1,12 @@
 import { BankOutlined, CalendarOutlined, FundOutlined, PlusOutlined, ReloadOutlined, WalletOutlined } from "@ant-design/icons";
 import type { Account, FamilyMemberInfo, MortgageLoanPart, MortgageMonthlyRepayment, MortgagePlanningData, MortgageRecord, ProvidentFundAccount } from "@family-finance/shared";
 import { buildFullMortgageInstallments, buildMortgageInstallments, formatMoney, mortgageRateAt } from "@family-finance/shared";
-import { Alert, Button, Card, Col, DatePicker, Drawer, Empty, Flex, Form, Input, InputNumber, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography } from "antd";
+import { Alert, Popconfirm, Button, Card, Col, DatePicker, Drawer, Empty, Flex, Form, Input, InputNumber, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   applyMortgageRateAdjustment,
-  confirmMortgageMonthlyRepayment,
+  confirmMortgageMonthlyRepayment, reverseMortgagePayment,
   createMortgage,
   getMortgageMonthlyRepayments,
   getMortgagePlanning,
@@ -76,7 +76,13 @@ export function MortgagePage({ monthKey, members, accounts, tab, onTabChange }: 
 
   const mortgages = overview?.mortgages ?? [];
   const content = tab === "overview"
-    ? <OverviewTab overview={overview} accounts={fundAccounts} planning={planning} monthlyRepayments={monthlyRepayments} loading={loading} onAdd={() => setNewMortgageOpen(true)} onRate={() => setRateOpen(true)} onConfirm={setRepaymentToConfirm} />
+    ? <OverviewTab overview={overview} accounts={fundAccounts} planning={planning} monthlyRepayments={monthlyRepayments} loading={loading} onAdd={() => setNewMortgageOpen(true)} onRate={() => setRateOpen(true)} onConfirm={async (item) => {
+        if (!item.id || item.status !== "confirmed") return setRepaymentToConfirm(item);
+        try {
+          await reverseMortgagePayment(item.mortgageId, item.id);
+          await reload();
+        } catch (reason) { setError(reason instanceof Error ? reason.message : "更正失败"); }
+      }} />
     : tab === "plan"
       ? <PlanTab mortgages={mortgages} loading={loading} />
       : tab === "rates"
@@ -177,7 +183,7 @@ function MortgageRunwayHero({ overview, planning, onRate }: { overview: Mortgage
 function MonthlyRepaymentStatus({ repayments, loading, onConfirm }: { repayments: MortgageMonthlyRepayment[]; loading: boolean; onConfirm: (repayment: MortgageMonthlyRepayment) => void }) {
   const hasEstimate = repayments.some((item) => item.status !== "confirmed");
   return <Card className="mortgage-surface-card" title="本期还款" loading={loading} extra={<Text type="secondary">预计值在确认后以账单为准</Text>}>
-    {repayments.length ? <Table rowKey={(item) => item.id ?? `${item.mortgageId}-${item.month}`} pagination={false} size="small" dataSource={repayments} expandable={{
+    {repayments.length ? <Table rowKey={(item) => item.id ?? `${item.mortgageId}-${item.month}`} pagination={false} size="small" scroll={{ x: 820 }} dataSource={repayments} expandable={{
       rowExpandable: (item) => item.providentFundTransactions.length > 0,
       expandedRowRender: (item) => <Space orientation="vertical" size={4}>{item.providentFundTransactions.map((transaction) => <div key={transaction.accountId}><Text strong>{transaction.memberName}</Text><Text type="secondary">　{item.status === "confirmed" ? "缴存" : "预计缴存"}：基本 {formatMoney(transaction.basicContribution)} / 补充 {formatMoney(transaction.supplementaryContribution)}；{item.status === "confirmed" ? "月冲" : "预计月冲"}：基本 {formatMoney(transaction.basicOffset)} / 补充 {formatMoney(transaction.supplementaryOffset)}</Text></div>)}</Space>
     }} columns={[
@@ -187,7 +193,11 @@ function MonthlyRepaymentStatus({ repayments, loading, onConfirm }: { repayments
       { title: hasEstimate ? "预计公积金月冲" : "公积金月冲", dataIndex: "providentFundOffset", align: "right", render: formatMoney },
       { title: hasEstimate ? "预计银行卡补款" : "银行卡补款", dataIndex: "selfFundAmount", align: "right", render: formatMoney },
       { title: "状态", dataIndex: "status", render: (value) => <Tag color={value === "confirmed" ? "green" : value === "pending" ? "gold" : "blue"}>{value === "confirmed" ? "已确认" : value === "pending" ? "待确认" : "待还款"}</Tag> },
-      { title: "操作", render: (_value, item: MortgageMonthlyRepayment) => item.status === "pending" ? <Button type="primary" size="small" onClick={() => onConfirm(item)}>确认实际还款</Button> : item.status === "scheduled" ? <Text type="secondary">{item.dueDate.slice(5)} 后可确认</Text> : <Text type="secondary">{item.confirmedAt?.slice(0, 10)}</Text> }
+      { title: "操作", render: (_value, item: MortgageMonthlyRepayment) => item.status === "pending" ? <Button type="primary" size="small" onClick={() => onConfirm(item)}>确认实际还款</Button> : item.status === "scheduled" ? <Text type="secondary">{item.dueDate.slice(5)} 后可确认</Text> : item.reversible ?
+        <Popconfirm title="撤销本期确认并重新核对？" description="本金、负债、月冲及银行卡补款将一并还原。请重新确认本期账单。"
+          onConfirm={() => onConfirm(item)} okText="撤销确认" cancelText="取消">
+          <Button size="small" danger>更正本期</Button>
+        </Popconfirm> : <Text type="secondary">{item.confirmedAt?.slice(0, 10)}</Text> }
     ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本月没有还款计划" />}
   </Card>;
 }

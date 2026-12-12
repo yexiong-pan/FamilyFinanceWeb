@@ -22,6 +22,7 @@ sudo rm -f "$RELEASE_DIR"/family-finance-*-amd64.tar.gz
 
 sudo "$DOCKER" image ls --format '{{.Repository}}:{{.Tag}}' | while IFS= read -r image; do
   case "$image" in
+    family-finance-nas-api:previous|family-finance-nas-web:previous) continue ;;
     family-finance-nas-api:*|family-finance-nas-web:*)
       if [ "$image" != "family-finance-nas-api:latest" ] \
         && [ "$image" != "family-finance-nas-web:latest" ] \
@@ -33,5 +34,4 @@ sudo "$DOCKER" image ls --format '{{.Repository}}:{{.Tag}}' | while IFS= read -r
   esac
 done
 
-sudo "$DOCKER" image prune -f
 sudo "$DOCKER" system df

@@ -53,7 +53,7 @@ import {
   Typography
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type BloodGlucoseInput,
   type BodyMeasurementInput,
@@ -184,7 +184,10 @@ export function HealthPage({ monthKey, members, tab, onTabChange }: HealthPagePr
       ? saved
       : members.some((member) => member.id === loginMemberId) ? loginMemberId ?? "" : members[0]?.id ?? "";
   });
-  const [data, setData] = useState<HealthData>();
+  const [loaded, setData] = useState<HealthData>();
+  const [loadError, setLoadError] = useState<string>();
+  const sequence = useRef(0);
+  const data = loaded?.profile.memberId === memberId && loaded?.month === monthKey ? loaded : undefined;
   const [loading, setLoading] = useState(false);
   const [editor, setEditor] = useState<Editor>(null);
   const [editingRecord, setEditingRecord] = useState<
@@ -197,17 +200,23 @@ export function HealthPage({ monthKey, members, tab, onTabChange }: HealthPagePr
   }, [memberId, members]);
 
   const reload = useCallback(async () => {
+    const id = ++sequence.current;
+    setLoadError(undefined);
     if (!memberId) {
       setData(undefined);
       return;
     }
     setLoading(true);
     try {
-      setData(await getHealthData(memberId, monthKey));
+      const result = await getHealthData(memberId, monthKey);
+      if (id === sequence.current) setData(result);
     } catch (caught) {
-      message.error(errorMessage(caught, "健康数据加载失败"));
+      if (id === sequence.current) {
+        setData(undefined);
+        setLoadError(errorMessage(caught, "健康数据加载失败"));
+      }
     } finally {
-      setLoading(false);
+      if (id === sequence.current) setLoading(false);
     }
   }, [memberId, message, monthKey]);
 
@@ -301,6 +310,7 @@ export function HealthPage({ monthKey, members, tab, onTabChange }: HealthPagePr
         items={tabItems}
       />
 
+      {loadError && <Alert type="error" title={loadError} action={<Button onClick={() => void reload()}>重试</Button>} />}
       <Spin spinning={loading}>
         {data && tab === "overview" ? (
           <HealthOverview

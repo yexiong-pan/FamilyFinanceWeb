@@ -1,5 +1,6 @@
+import { TransactionImportsController } from "./transaction-imports";
+import { LiabilityLedger } from "./liability-ledger";
 import { Module } from "@nestjs/common";
-import { PrismaService } from "../prisma.service";
 import { FinanceController } from "./finance.controller";
 import { FINANCE_REPOSITORY } from "./finance.repository";
 import { FinanceService } from "./finance.service";
@@ -10,9 +11,9 @@ import { MortgageController } from "./mortgage.controller";
 import { MortgageService } from "./mortgage.service";
 
 @Module({
-  controllers: [FinanceController, FinancialPlanningController, MortgageController],
+  controllers: [TransactionImportsController, FinanceController, FinancialPlanningController, MortgageController],
   providers: [
-    PrismaService,
+    LiabilityLedger,
     PrismaFinanceRepository,
     {
       provide: FINANCE_REPOSITORY,
@@ -22,6 +23,6 @@ import { MortgageService } from "./mortgage.service";
     FinancialPlanningService,
     MortgageService
   ],
-  exports: [FinanceService]
+  exports: [LiabilityLedger, FinanceService, MortgageService]
 })
 export class FinanceModule {}

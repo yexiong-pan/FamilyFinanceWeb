@@ -14,6 +14,7 @@ export interface RecurringCashflowInput {
   accountId?: string;
   categoryId?: string;
   expenseNature?: ExpenseNature;
+  includedThroughMonth?: string;
   startMonth?: string;
   endMonth?: string;
   isActive?: boolean;

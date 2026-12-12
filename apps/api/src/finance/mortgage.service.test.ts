@@ -66,7 +66,7 @@ describe("MortgageService safeguards", () => {
   });
 
   it("keeps the projected provident-fund offset attached to each mortgage cashflow", async () => {
-    const service = serviceWith();
+    const service = serviceWith({ mortgageMonthlyRepayment: { findMany: vi.fn(async () => []) } });
     vi.spyOn(service, "listMortgages").mockResolvedValue([{
       id: "mortgage-1", liabilityId: "liability-1", name: "住房组合贷款", repaymentDay: 20, loanParts: [], providentFundParticipants: []
     }]);
@@ -78,7 +78,7 @@ describe("MortgageService safeguards", () => {
       }],
       monthlyOffsetCoverage: { fullOffsetThrough: "2037-06", endsBecause: "loanPaidOff" }, rateReminders: [], strategies: []
     });
-    vi.spyOn(service, "monthlyCashflows").mockResolvedValue([]);
+
 
     await expect(service.mortgageCashflowObligations("2026-08-01", "2026-08-31")).resolves.toEqual([
       expect.objectContaining({

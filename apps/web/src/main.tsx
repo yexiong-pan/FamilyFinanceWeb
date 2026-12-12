@@ -4,14 +4,14 @@ import { ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import "antd/dist/reset.css";
 import AuthGate from "./AuthGate";
-import useIllustrationTheme from "./illustrationTheme";
+import { familyTheme } from "./theme";
 import "./styles.css";
+import "./shell.css";
+import "./overview.css";
 
 function Root() {
-  const illustrationTheme = useIllustrationTheme();
-
   return (
-    <ConfigProvider locale={zhCN} {...illustrationTheme}>
+    <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }} theme={familyTheme}>
       <AuthGate />
     </ConfigProvider>
   );

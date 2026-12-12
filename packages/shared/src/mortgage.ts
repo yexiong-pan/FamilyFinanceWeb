@@ -139,6 +139,7 @@ export interface ProvidentFundMonthlyTransaction {
 }
 
 export interface MortgageMonthlyRepayment {
+  reversible?: boolean;
   id?: string;
   mortgageId: string;
   mortgageName: string;
@@ -246,7 +247,7 @@ export function buildMortgageInstallments(input: {
       principal: centsToMoney(principal),
       interest: centsToMoney(interest),
       amount: centsToMoney(principal + interest),
-      annualRate: normalizedMoney(input.annualRate)
+      annualRate: formatAnnualRate(input.annualRate)
     };
   });
 }
@@ -352,8 +353,8 @@ function centsToMoney(value: number): MoneyAmount {
   return (value / 100).toFixed(2);
 }
 
-function normalizedMoney(value: MoneyAmount): MoneyAmount {
-  return centsToMoney(moneyToCents(value));
+export function formatAnnualRate(value: string): string {
+  return Number(value).toFixed(4).replace(/(\.\d{2}\d?)0$/, "$1").replace(/(\.\d{2})0$/, "$1");
 }
 
 export function mortgageRateAt(rateVersions: Pick<MortgageRateVersion, "annualRate" | "effectiveDate">[], dueDate: string): MoneyAmount {
@@ -361,7 +362,7 @@ export function mortgageRateAt(rateVersions: Pick<MortgageRateVersion, "annualRa
     .filter((rate) => rate.effectiveDate <= dueDate)
     .sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate))
     .at(-1);
-  return normalizedMoney(matching?.annualRate ?? "0.0000");
+  return formatAnnualRate(matching?.annualRate ?? "0.0000");
 }
 
 export function isValidBusinessDate(value: string): boolean {

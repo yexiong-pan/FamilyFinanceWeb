@@ -125,6 +125,7 @@ describe("CalendarService", () => {
         findMany: vi.fn(async () => [{
           id: "liability-1",
           name: "信用卡分期",
+          initialBalance: null, status: "active", createdAt: new Date("2026-01-01"), updatedAt: new Date("2026-01-01"),
           ownerName: "雄哥",
           currentBalance: decimal("800.00"),
           monthlyPayment: decimal("1200.00"),
@@ -305,6 +306,10 @@ function mockPrisma(value: object): PrismaService {
     liability: {
       findMany: vi.fn(async () => [])
     },
+    liabilitySnapshot: { findMany: vi.fn(async () => [{
+      liabilityId: "liability-1", currentBalance: decimal("800.00"), monthlyPayment: decimal("1200.00"),
+      paymentDay: 31, repaymentSchedule: "monthly", status: "active"
+    }]) },
     ...value
   } as unknown as PrismaService;
 }

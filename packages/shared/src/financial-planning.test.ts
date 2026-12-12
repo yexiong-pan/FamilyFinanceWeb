@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  projectCash,
   calculateEmergencyCoverageMonths,
   calculateSafeToSpend
 } from "./financial-planning";
 
 describe("financial planning", () => {
+  it("does not use a later salary to fund an earlier repayment", () => {
+    const result = projectCash({ liquidAmount: "1000", plannedSavings: "0", emergencyReserve: "0" }, "2026-12-01", [
+      { id: "a", name: "收入", kind: "income", date: "2026-12-20", amount: "5000" },
+      { id: "b", name: "还款", kind: "debt", date: "2026-12-02", amount: "3000" }
+    ]);
+    expect(result).toEqual({ safeToSpend: "0.00", shortfall: "2000.00", minimumDate: "2026-12-02",
+      minimumBalance: "-2000.00", endingBalance: "3000.00" });
+  });
   it("reserves obligations, savings and emergency funds before exposing safe spending", () => {
     expect(calculateSafeToSpend({
       liquidAmount: "80000.00",

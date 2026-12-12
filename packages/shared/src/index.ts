@@ -25,6 +25,8 @@ export type LiabilityStatus = "active" | "paidOff" | "closed";
 export type LiabilityRepaymentSchedule = "monthly" | "flexible";
 
 export interface Account {
+  balanceAsOf?: string;
+  balanceRecordedAt?: string;
   id: string;
   name: string;
   type: AccountType;
@@ -123,6 +125,7 @@ export interface InvestmentRedemptionInput {
 }
 
 export interface MonthlyReviewStatus {
+  revision?: number;
   month: string;
   income: boolean;
   spending: boolean;
@@ -133,6 +136,9 @@ export interface MonthlyReviewStatus {
 }
 
 export interface Liability {
+  mortgageId?: string;
+  paidByMonth?: Record<string, number>;
+  snapshotStatus?: FinancialSnapshotStatus;
   id: string;
   name: string;
   type: LiabilityType;
@@ -203,6 +209,8 @@ export const monthlyAssetHistoryPeriods = [3, 6, 12, 24] as const;
 export type MonthlyAssetHistoryPeriod = typeof monthlyAssetHistoryPeriods[number];
 
 export interface MonthlyAssets {
+  revision?: number;
+  liabilitiesConfirmed?: boolean;
   month: string;
   savedAt: string | null;
   total: MoneyAmount | null;
@@ -344,6 +352,8 @@ export interface ImportTransactionsResult {
 }
 
 export interface FamilyMemberInfo {
+  archivedAt?: string;
+  role?: "OWNER" | "MEMBER";
   id: string;
   name: string;
   icon?: string;
@@ -368,6 +378,7 @@ export interface BudgetUsage {
 }
 
 export interface DashboardSummary {
+  position?: { month: string; revision: number; assetsConfirmed: boolean; liabilitiesConfirmed: boolean };
   totalAssets: MoneyAmount;
   assetCumulativeProfit?: MoneyAmount;
   totalLiabilities: MoneyAmount;
@@ -411,7 +422,7 @@ export interface DashboardSummaryInput {
   liabilities?: Liability[];
 }
 
-export function calculateDashboardSummary(input: DashboardSummaryInput): DashboardSummary {
+export function calculateMonthlyCashflow(input: Pick<DashboardSummaryInput, "month" | "transactions">) {
   const monthlyTransactions = input.transactions.filter((transaction) =>
     isDateInMonth(transaction.date, input.month)
   );
@@ -425,6 +436,11 @@ export function calculateDashboardSummary(input: DashboardSummaryInput): Dashboa
       .filter((transaction) => transaction.kind === "income")
       .map((transaction) => transaction.amount)
   );
+  return { monthlyIncome, monthlyExpense, monthlyBalance: fromCents(toCents(monthlyIncome) - toCents(monthlyExpense)) };
+}
+
+export function calculateDashboardSummary(input: DashboardSummaryInput): DashboardSummary {
+  const { monthlyIncome, monthlyExpense, monthlyBalance } = calculateMonthlyCashflow(input);
   const investmentMarketValue = sumMoney(input.holdings.map((holding) => holding.marketValue));
   const investmentCostCents = input.holdings.reduce(
     (total, holding) =>
@@ -454,7 +470,7 @@ export function calculateDashboardSummary(input: DashboardSummaryInput): Dashboa
     netAssets: fromCents(toCents(totalAssets) - toCents(totalLiabilities)),
     monthlyExpense,
     monthlyIncome,
-    monthlyBalance: fromCents(toCents(monthlyIncome) - toCents(monthlyExpense)),
+    monthlyBalance,
     monthlyDebtPayment,
     monthlyDebtCashPayment: monthlyDebtPayment,
     monthlyProvidentFundOffset: "0.00",

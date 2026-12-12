@@ -65,6 +65,7 @@ function createEmptyRepository(): FinanceRepository {
     async updateMember(id, input) {
       return { id, name: input.name };
     },
+    async restoreMember() {},
     async deleteMember() {
       return undefined;
     },

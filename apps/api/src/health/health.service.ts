@@ -50,7 +50,12 @@ export class HealthService {
   async getHealthData(memberId: string, month: string): Promise<HealthData> {
     assertMonth(month);
     await this.assertMember(memberId);
-    const profile = await this.ensureProfile(memberId);
+    const profile = await this.prisma.memberHealthProfile.findUnique({ where: { memberId } }) ?? {
+      memberId, weightTrackingEnabled: true, exerciseTrackingEnabled: true, glucoseTrackingEnabled: false,
+      hba1cTrackingEnabled: false, medicationTrackingEnabled: false, targetWeightKg: null, targetDate: null,
+      weeklyExerciseMinutesGoal: 150, weeklyStrengthSessionsGoal: 2, strengthExerciseGoals: null,
+      dailyStepsGoal: 8000, glucoseIntervalDays: 7, glucoseLowThreshold: "3.9", glucoseTargets: null, hba1cTargetMax: null
+    };
     const monthEnd = monthStart(shiftMonth(month, 1));
     const monthStartDate = monthStart(month);
     const weekStart = startOfWeek(referenceDateForMonth(month));
@@ -314,21 +319,23 @@ export class HealthService {
   }
 
   async saveMedicationDose(id: string, input: MedicationDoseInput): Promise<MedicationDoseRecord> {
-    const plan = await this.getMedication(id);
-    validateMedicationDose(input, parseMedicationSlots(plan.scheduleSlots));
-    const scheduledDate = parseDate(input.scheduledDate, "计划日期");
-    if (!isMedicationScheduledOnDate({
-      startDate: formatDate(plan.startDate),
-      ...(plan.endDate ? { endDate: formatDate(plan.endDate) } : {}),
-      frequency: plan.frequency,
-      weekdays: plan.weekdays,
-      ...(plan.intervalDays ? { intervalDays: plan.intervalDays } : {})
-    }, formatDate(scheduledDate))) {
-      throw new BadRequestException("该日期不在用药计划中");
-    }
-    const slot = parseMedicationSlots(plan.scheduleSlots).find((item) => item.id === input.slotId)!;
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "MedicationPlan" WHERE id = ${id} AND "familyId" = ${DEFAULT_FAMILY_ID} FOR UPDATE`;
+      const plan = await tx.medicationPlan.findFirstOrThrow({ where: { id, familyId: DEFAULT_FAMILY_ID } });
+      validateMedicationDose(input, parseMedicationSlots(plan.scheduleSlots));
+      const scheduledDate = parseDate(input.scheduledDate, "计划日期");
+      if (!isMedicationScheduledOnDate({
+        startDate: formatDate(plan.startDate),
+        ...(plan.endDate ? { endDate: formatDate(plan.endDate) } : {}),
+        frequency: plan.frequency,
+        weekdays: plan.weekdays,
+        ...(plan.intervalDays ? { intervalDays: plan.intervalDays } : {})
+      }, formatDate(scheduledDate))) {
+        throw new BadRequestException("该日期不在用药计划中");
+      }
+      const slot = parseMedicationSlots(plan.scheduleSlots).find((item) => item.id === input.slotId)!;
       const existing = await tx.medicationDoseRecord.findUnique({
+        include: { inventoryEvent: true },
         where: {
           medicationId_scheduledDate_slotId: {
             medicationId: id,
@@ -339,7 +346,10 @@ export class HealthService {
       });
       const wasTaken = existing?.status === "taken";
       const isTaken = input.status === "taken";
-      const inventoryUsed = money(plan.inventoryPerDose ?? plan.doseQuantity);
+      // An amended plan must never change the quantity already debited for a past dose.
+      const inventoryUsed = wasTaken
+        ? money(existing.inventoryEvent?.quantityDelta.abs() ?? existing.quantityUsed)
+        : money(plan.inventoryPerDose ?? plan.doseQuantity);
       const record = await tx.medicationDoseRecord.upsert({
         where: {
           medicationId_scheduledDate_slotId: {
@@ -399,7 +409,13 @@ export class HealthService {
           where: { id },
           data: { currentStock: { increment: inventoryUsed } }
         });
-        await tx.medicationInventoryEvent.deleteMany({ where: { doseRecordId: record.id } });
+        await tx.medicationInventoryEvent.updateMany({
+          where: { doseRecordId: record.id }, data: { doseRecordId: null }
+        });
+        await tx.medicationInventoryEvent.create({
+          data: { familyId: DEFAULT_FAMILY_ID, medicationId: id, type: "adjustment",
+            quantityDelta: inventoryUsed, occurredAt: new Date(), note: `撤销消耗 · ${input.scheduledDate} ${slot.label}` }
+        });
       }
       return mapMedicationDose(record);
     });
@@ -409,13 +425,12 @@ export class HealthService {
     id: string,
     input: MedicationInventoryInput
   ): Promise<MedicationPlan> {
-    const plan = await this.getMedication(id);
     validateMedicationInventory(input);
-    const requested = Number(input.quantity);
-    const delta = input.mode === "restock"
-      ? requested
-      : requested - Number(plan.currentStock.toString());
     const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "MedicationPlan" WHERE id = ${id} AND "familyId" = ${DEFAULT_FAMILY_ID} FOR UPDATE`;
+      const plan = await tx.medicationPlan.findFirstOrThrow({ where: { id, familyId: DEFAULT_FAMILY_ID } });
+      const requested = Number(input.quantity);
+      const delta = input.mode === "restock" ? requested : requested - Number(plan.currentStock.toString());
       const next = await tx.medicationPlan.update({
         where: { id },
         data: { currentStock: { increment: delta.toFixed(2) } }
@@ -592,14 +607,6 @@ export class HealthService {
       ...dataRows
     ];
     return `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\n")}`;
-  }
-
-  private async ensureProfile(memberId: string) {
-    return this.prisma.memberHealthProfile.upsert({
-      where: { memberId },
-      create: { familyId: DEFAULT_FAMILY_ID, memberId },
-      update: {}
-    });
   }
 
   private async assertMember(memberId: string): Promise<void> {

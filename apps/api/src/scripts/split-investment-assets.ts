@@ -30,7 +30,7 @@ export function planSplit(portfolio: Portfolio, confirmedAt: Date | null, existi
   });
   const accounts = holdingsWithHistory.map(({ holding, profit }) => ({
     id: `asset-${holding.id}`, familyId, name: holding.name, type: holding.type === "stock" ? "股票" : "基金",
-    ownerName: portfolio.ownerName, purpose: portfolio.purpose,
+    ownerName: portfolio.ownerName, purpose: portfolio.purpose, balanceRecordedAt: portfolio.balanceRecordedAt,
     currentValue: holding.deletedAt ? zero : holding.marketValue,
     cumulativeProfit: holding.deletedAt ? null : profit, legacyPortfolioId: portfolio.id,
     // Imported closed positions exist only for their recorded historical months.
@@ -96,7 +96,7 @@ export function planSplit(portfolio: Portfolio, confirmedAt: Date | null, existi
   return { portfolio, problems, retainedMonths, accounts, balances, profits, replacedSnapshots, replacedProfits };
 }
 
-async function migrate(tx: Prisma.TransactionClient, apply: boolean, familyId: string) {
+export async function migrate(tx: Prisma.TransactionClient, apply: boolean, familyId: string) {
   if (apply) {
     await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
     // Hold writers until both the reconciliation and the commit finish.
@@ -128,6 +128,10 @@ async function migrate(tx: Prisma.TransactionClient, apply: boolean, familyId: s
   const historyTotals = () => tx.accountSnapshot.groupBy({ by: ["date"], where: { familyId }, _sum: { value: true }, orderBy: { date: "asc" } });
   const before = await liveTotal();
   const historyBefore = await historyTotals();
+  const confirmations = await tx.monthlyReview.findMany({
+    where: {familyId, assetsConfirmedAt: {not: null}},
+    select: {id:true, assetsConfirmedAt:true, reviewCompletedAt:true}
+  });
   for (const p of plans) {
     await tx.account.createMany({ data: p.accounts });
     await tx.accountSnapshot.createMany({ data: p.balances });
@@ -139,6 +143,11 @@ async function migrate(tx: Prisma.TransactionClient, apply: boolean, familyId: s
   const after = await liveTotal();
   if (!before._sum.currentValue?.equals(after._sum.currentValue ?? zero) ||
       JSON.stringify(historyBefore) !== JSON.stringify(await historyTotals())) throw new Error("当前或历史资产合计核对失败，已回滚。");
+  // The representation changed under table locks. Only restore confirmations
+  // after both live and every historical total have been reconciled.
+  for (const {id,assetsConfirmedAt,reviewCompletedAt} of confirmations) {
+    await tx.monthlyReview.updateMany({where: {id, assetsConfirmedAt:null},data:{assetsConfirmedAt,reviewCompletedAt}});
+  }
   return { portfolios: plans.length, applied: ids.length };
 }
 

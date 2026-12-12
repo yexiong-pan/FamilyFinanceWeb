@@ -215,7 +215,8 @@ function mockMedicationPrisma(updateMany: ReturnType<typeof vi.fn>): PrismaServi
     medicationPlan: { findFirst: vi.fn(async () => plan) },
     $transaction: async (callback: (tx: unknown) => unknown) => callback({
       medicationDoseRecord: { findUnique: vi.fn(async () => null), upsert },
-      medicationPlan: { updateMany },
+      $queryRaw: vi.fn(),
+      medicationPlan: { updateMany, findFirstOrThrow: async () => plan },
       medicationInventoryEvent: { create: vi.fn(), deleteMany: vi.fn() }
     })
   });

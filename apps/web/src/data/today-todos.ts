@@ -12,7 +12,7 @@ export interface TodayTodoItem {
   sortKey: string;
 }
 
-export function buildTodayTodos(day?: CalendarDaySummary): TodayTodoItem[] {
+export function buildTodayTodos(day?: Pick<CalendarDaySummary, "entries" | "followups">): TodayTodoItem[] {
   if (!day) return [];
 
   const todos: TodayTodoItem[] = [];

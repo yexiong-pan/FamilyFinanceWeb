@@ -1,3 +1,7 @@
+import { LiabilityLedger } from "../finance/liability-ledger";
+import { currentFinanceMonth } from "../finance/finance-values";
+import { buildLiabilityObligations } from "../finance/obligations";
+import { MortgageService } from "../finance/mortgage.service";
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type {
   CalendarData,
@@ -84,7 +88,8 @@ interface HealthProfileThresholds {
 
 @Injectable()
 export class CalendarService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService, @Inject(MortgageService) private readonly mortgages?: MortgageService,
+    @Inject(LiabilityLedger) private readonly debts = new LiabilityLedger(prisma)) {}
 
   async listEvents(
     requestedMemberId?: string,
@@ -152,10 +157,24 @@ export class CalendarService {
     await this.prisma.calendarEvent.delete({ where: { id } });
   }
 
-  async getCalendar(view: CalendarView, period: string, requestedMemberId?: string): Promise<CalendarData> {
+  async today(healthScope: string[] | undefined, showFinance: boolean) {
+    const date = dateKey(new Date());
+    const calendar = await this.getCalendar("month", date.slice(0, 7), undefined, healthScope, showFinance, date);
+    const day = calendar.days.find(item => item.date === date);
+    return {
+      date,
+      weightRecordedMemberIds: [...new Set(day?.entries.flatMap(item =>
+        item.type === "weight" && item.memberId ? [item.memberId] : []
+      ))],
+      entries: day?.entries.filter(item => ["schedule", "liability", "medication"].includes(item.type)) ?? [],
+      followups: day?.followups.filter(item => item.status === "scheduled") ?? []
+    };
+  }
+
+  async getCalendar(view: CalendarView, period: string, requestedMemberId?: string, healthScope?: string[], showFinance = true, onlyDate?: string): Promise<CalendarData> {
     validatePeriod(view, period);
     const members = await this.prisma.familyMember.findMany({
-      where: { familyId: DEFAULT_FAMILY_ID },
+      where: { familyId: DEFAULT_FAMILY_ID, archivedAt: null },
       select: { id: true, name: true }
     });
     const selectedMember = requestedMemberId && requestedMemberId !== "all"
@@ -165,10 +184,13 @@ export class CalendarService {
       throw new NotFoundException("家庭成员不存在");
     }
 
-    const memberIds = selectedMember ? [selectedMember.id] : members.map((member) => member.id);
+    const memberIds = (selectedMember ? [selectedMember.id] : members.map((member) => member.id))
+      .filter((id) => !healthScope || healthScope.includes(id));
     const memberNameById = new Map(members.map((member) => [member.id, member.name]));
     const memberIdByName = new Map(members.map((member) => [member.name, member.id]));
-    const range = periodRange(view, period);
+    const periodDates = periodRange(view, period);
+    const startOfDay = onlyDate && new Date(onlyDate + "T00:00:00+08:00");
+    const range = startOfDay ? { start: startOfDay, end: addUtcDays(startOfDay, 1) } : periodDates;
     const financeStart = view === "year"
       ? new Date(`${Number(period) - 1}-12-01T00:00:00.000+08:00`)
       : range.start;
@@ -190,17 +212,17 @@ export class CalendarService {
       upcomingCalendarEventRows,
       liabilities
     ] = await Promise.all([
-      this.prisma.financeTransaction.findMany({
+      onlyDate || !showFinance ? [] : this.prisma.financeTransaction.findMany({
         where: {
           familyId: DEFAULT_FAMILY_ID,
           deletedAt: null,
           kind: { in: ["income", "expense"] },
           date: { gte: financeStart, lt: range.end },
-          ...(selectedMember ? { memberName: selectedMember.name } : {})
+          ...(selectedMember ? { OR: [{ memberId: selectedMember.id }, { memberId: null, memberName: selectedMember.name }] } : {})
         },
-        select: { date: true, kind: true, amount: true, memberName: true }
+        select: { date: true, kind: true, amount: true, memberName: true, memberId: true }
       }),
-      this.prisma.memberHealthProfile.findMany({
+      onlyDate ? [] : this.prisma.memberHealthProfile.findMany({
         where: { familyId: DEFAULT_FAMILY_ID, memberId: { in: memberIds } },
         select: { memberId: true, glucoseLowThreshold: true, glucoseTargets: true }
       }),
@@ -213,7 +235,7 @@ export class CalendarService {
         orderBy: { measuredAt: "desc" },
         select: { memberId: true, measuredAt: true, weightKg: true }
       }),
-      this.prisma.bloodGlucoseRecord.findMany({
+      onlyDate ? [] : this.prisma.bloodGlucoseRecord.findMany({
         where: {
           familyId: DEFAULT_FAMILY_ID,
           memberId: { in: memberIds },
@@ -221,7 +243,7 @@ export class CalendarService {
         },
         orderBy: { measuredAt: "asc" }
       }),
-      this.prisma.bloodGlucoseRecord.findMany({
+      onlyDate ? [] : this.prisma.bloodGlucoseRecord.findMany({
         where: {
           familyId: DEFAULT_FAMILY_ID,
           memberId: { in: memberIds }
@@ -234,7 +256,7 @@ export class CalendarService {
           context: true
         }
       }),
-      this.prisma.exerciseLog.findMany({
+      onlyDate ? [] : this.prisma.exerciseLog.findMany({
         where: {
           familyId: DEFAULT_FAMILY_ID,
           memberId: { in: memberIds },
@@ -277,7 +299,7 @@ export class CalendarService {
         },
         orderBy: { scheduledAt: "asc" }
       }),
-      this.prisma.healthFollowup.findFirst({
+      onlyDate ? null : this.prisma.healthFollowup.findFirst({
         where: {
           familyId: DEFAULT_FAMILY_ID,
           memberId: { in: memberIds },
@@ -301,7 +323,7 @@ export class CalendarService {
         },
         include: calendarEventInclude
       }),
-      this.prisma.calendarEvent.findMany({
+      onlyDate ? [] : this.prisma.calendarEvent.findMany({
         where: {
           familyId: DEFAULT_FAMILY_ID,
           status: "scheduled",
@@ -316,26 +338,9 @@ export class CalendarService {
         },
         include: calendarEventInclude
       }),
-      this.prisma.liability.findMany({
-        where: {
-          familyId: DEFAULT_FAMILY_ID,
-          deletedAt: null,
-          status: "active",
-          repaymentSchedule: "monthly",
-          currentBalance: { gt: 0 },
-          monthlyPayment: { gt: 0 },
-          paymentDay: { not: null },
-          ...(selectedMember ? { ownerName: selectedMember.name } : {})
-        },
-        select: {
-          id: true,
-          name: true,
-          ownerName: true,
-          currentBalance: true,
-          monthlyPayment: true,
-          paymentDay: true
-        }
-      })
+      !showFinance || view !== "month" ? [] : period < currentFinanceMonth()
+        ? this.debts.listLiabilitiesForMonth(period)
+        : this.debts.listLiabilities()
     ]);
 
     const dayBuckets = new Map<string, MutablePeriodSummary>();
@@ -404,10 +409,11 @@ export class CalendarService {
       }
       if (view === "month") {
         const date = dateKey(row.date);
-        const key = `${date}|${row.memberName}|${row.kind}`;
+        const name = row.memberId ? memberNameById.get(row.memberId) ?? row.memberName : row.memberName;
+        const key = `${date}|${name}|${row.kind}`;
         const entry = financeEntries.get(key) ?? {
           date,
-          memberName: row.memberName,
+          memberName: name,
           kind: row.kind,
           cents: 0
         };
@@ -488,9 +494,9 @@ export class CalendarService {
 
     for (const plan of medicationPlans) {
       if (plan.status !== "active") continue;
-      const planStart = maxDate(range.start, utcDayStart(plan.startDate));
+      const planStart = maxDate(dateOnlyUtc(dateKey(range.start)), utcDayStart(plan.startDate));
       const planEndExclusive = minDate(
-        range.end,
+        dateOnlyUtc(dateKey(range.end)),
         plan.endDate ? addUtcDays(utcDayStart(plan.endDate), 1) : range.end
       );
       const slots = medicationSlots(plan.scheduleSlots);
@@ -645,22 +651,25 @@ export class CalendarService {
       });
     }
     if (view === "month") {
+      const start = dateOnlyUtc(period + "-01");
+      const end = addUtcDays(dateOnlyUtc(shiftMonthKey(period, 1) + "-01"), -1);
+      const loans = liabilities.some(item => item.mortgageId) && this.mortgages
+        ? await this.mortgages.mortgageCashflowObligations(period + "-01", end.toISOString().slice(0, 10)) : [];
       for (const liability of liabilities) {
-        if (!liability.monthlyPayment || !liability.paymentDay) continue;
-        const scheduledAt = liabilityPaymentDate(period, liability.paymentDay);
-        const remainingCents = amountToCents(liability.currentBalance);
-        const monthlyPaymentCents = amountToCents(liability.monthlyPayment);
-        bucketFor(scheduledAt);
-        addEntry(dateKey(scheduledAt), {
-          id: `liability-${liability.id}-${period}`,
-          type: "liability",
-          ...(memberIdByName.get(liability.ownerName)
-            ? { memberId: memberIdByName.get(liability.ownerName) }
-            : {}),
-          memberName: liability.ownerName,
-          amount: centsToMoney(Math.min(remainingCents, monthlyPaymentCents)),
-          label: liability.name
-        });
+        if (selectedMember && selectedMember.name !== liability.ownerName) continue;
+        if (liability.snapshotStatus === "missing" || liability.status !== "active") continue;
+        const payments = liability.mortgageId
+          ? loans.filter(row => row.liabilityId === liability.id && row.status !== "confirmed")
+              .map(row => ({ date: row.dueDate, amount: row.selfFundAmount }))
+          : buildLiabilityObligations([liability], start, end);
+        for (const payment of payments) {
+          bucketFor(dateOnlyUtc(payment.date));
+          addEntry(payment.date, {
+            id: `liability-${liability.id}-${period}`, type: "liability",
+            memberId: memberIdByName.get(liability.ownerName), memberName: liability.ownerName,
+            amount: payment.amount, label: liability.mortgageId ? liability.name + "（银行卡补款）" : liability.name
+          });
+        }
       }
     }
 

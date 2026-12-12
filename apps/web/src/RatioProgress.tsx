@@ -12,7 +12,7 @@ export function RatioProgress({ percent, tone = "normal" }: RatioProgressProps) 
       <Progress
         percent={normalizedPercent}
         showInfo={false}
-        strokeColor={tone === "danger" ? "#FA5252" : "#52C41A"}
+        strokeColor={tone === "danger" ? "#bc2647" : "#454545"}
       />
       <span className="ratio-progress-value">{normalizedPercent}%</span>
     </div>

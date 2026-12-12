@@ -12,3 +12,7 @@ coverage
 .data
 .DS_Store
 npm-debug.log*
+*.ffbak
+**/*.ffbak
+**/backup.key
+**/backup.env

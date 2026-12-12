@@ -70,7 +70,12 @@ export class FinanceService {
     @Inject(MortgageService) private readonly mortgageService: Pick<MortgageService, "mortgageCashflowObligations"> = EMPTY_MORTGAGE_CASHFLOWS
   ) {}
 
+  async getPositionComparison(month: string, previous: string) {
+    return this.repository.listAnnualSnapshotSummaries(month.slice(0,4), [previous, month]);
+  }
+
   async getDashboardSummary(month: string): Promise<DashboardSummary> {
+    validateMonth(month);
     await this.repository.ensureBaseData();
     const monthEnd = `${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, "0")}`;
     const [accounts, transactions, budgets, holdings, liabilities, mortgageCashflows, monthlyAssets] = await Promise.all([
@@ -92,13 +97,15 @@ export class FinanceService {
     });
     const managedLiabilityIds = new Set(mortgageCashflows.map((cashflow) => cashflow.liabilityId));
     const otherDebtCents = liabilities
-      .filter((liability) => liability.status === "active" && !managedLiabilityIds.has(liability.id))
+      .filter((liability) => liability.status === "active" && !liability.mortgageId && !managedLiabilityIds.has(liability.id))
       .reduce((total, liability) => total + Math.round(Number(liability.monthlyPayment ?? "0") * 100), 0);
     const mortgageDueCents = mortgageCashflows.reduce((total, cashflow) => total + Math.round(Number(cashflow.totalAmount) * 100), 0);
     const mortgageOffsetCents = mortgageCashflows.reduce((total, cashflow) => total + Math.round(Number(cashflow.providentFundOffset) * 100), 0);
     const mortgageCashCents = mortgageCashflows.reduce((total, cashflow) => total + Math.round(Number(cashflow.selfFundAmount) * 100), 0);
     return {
       ...summary,
+      position: { month, revision: monthlyAssets.revision ?? 0, assetsConfirmed: monthlyAssets.total !== null,
+        liabilitiesConfirmed: monthlyAssets.liabilitiesConfirmed === true },
       assetCumulativeProfit: monthlyAssets.cumulativeProfit,
       ...(monthlyAssets.total === null ? {} : {
         totalAssets: monthlyAssets.total,
@@ -115,8 +122,8 @@ export class FinanceService {
     return this.repository.listMembers();
   }
 
-  async listFamilyMembers(): Promise<FamilyMemberInfo[]> {
-    return this.repository.listFamilyMembers();
+  async listFamilyMembers(archived = false): Promise<FamilyMemberInfo[]> {
+    return this.repository.listFamilyMembers(archived);
   }
 
   async createMember(input: MemberInput): Promise<FamilyMemberInfo> {
@@ -126,6 +133,8 @@ export class FinanceService {
   async updateMember(id: string, input: MemberInput): Promise<FamilyMemberInfo> {
     return this.repository.updateMember(id, input);
   }
+
+  async restoreMember(id: string) { return this.repository.restoreMember(id); }
 
   async deleteMember(id: string): Promise<void> {
     return this.repository.deleteMember(id);

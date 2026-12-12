@@ -17,6 +17,7 @@ export interface RecurringCashflow {
   categoryId?: string;
   categoryName?: string;
   expenseNature?: ExpenseNature;
+  includedThroughMonth?: string;
   startMonth?: string;
   endMonth?: string;
   isActive: boolean;
@@ -48,6 +49,10 @@ export interface FinancialSafetySummary {
   plannedSavings: MoneyAmount;
   emergencyReserve: MoneyAmount;
   safeToSpend: MoneyAmount;
+  minimumBalance?: MoneyAmount;
+  minimumDate?: string;
+  endingBalance?: MoneyAmount;
+  balances?: Array<{ name: string; amount: string; asOf?: string; recordedAt?: string; source: "live" | "snapshot" | "missing" }>;
   shortfall: MoneyAmount;
   emergencyCoverageMonths?: number;
   confidence: SafetyConfidence;
@@ -100,6 +105,7 @@ export interface MonthlyReviewDetail {
   month: string;
   state: MonthlyReviewState;
   status: {
+    revision?: number;
     income: boolean;
     spending: boolean;
     assets: boolean;
@@ -156,4 +162,26 @@ function toCents(value: MoneyAmount): number {
 
 function fromCents(value: number): MoneyAmount {
   return (value / 100).toFixed(2);
+}
+
+/** Opening cash is available immediately. On the same date reserve outgoing cash before income. */
+export function projectCash(input: Pick<SafetyCalculationInput, "liquidAmount" | "plannedSavings" | "emergencyReserve">,
+  start: string, events: SafetyObligation[]) {
+  let balance = toCents(input.liquidAmount);
+  let minimum = balance;
+  let minimumDate = start;
+  const ordered = [...events].sort((a, b) => a.date.localeCompare(b.date)
+    || Number(a.kind === "income") - Number(b.kind === "income"));
+  for (const event of ordered) {
+    balance += (event.kind === "income" ? 1 : -1) * toCents(event.amount);
+    if (balance < minimum) {
+      minimum = balance;
+      minimumDate = event.date;
+    }
+  }
+  const available = minimum - toCents(input.plannedSavings) - toCents(input.emergencyReserve);
+  return {
+    safeToSpend: fromCents(Math.max(0, available)), shortfall: fromCents(Math.max(0, -available)),
+    minimumDate, minimumBalance: fromCents(minimum), endingBalance: fromCents(balance)
+  };
 }

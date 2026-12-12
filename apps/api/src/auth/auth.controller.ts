@@ -1,3 +1,4 @@
+import { OwnerOnly } from "./access-policy";
 import { Body, Controller, Get, Inject, Patch, Post, Req, Res } from "@nestjs/common";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AuthService } from "./auth.service";
@@ -45,6 +46,7 @@ export class AuthController {
     return { ok: true };
   }
 
+  @OwnerOnly()
   @Post("invitations")
   invite(
     @Req() request: IncomingMessage & { user: AuthenticatedUser },

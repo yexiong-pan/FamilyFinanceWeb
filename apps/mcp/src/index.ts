@@ -119,7 +119,7 @@ server.registerTool(
   "family_finance_api",
   {
     title: "家庭财务 API 高级访问",
-    description: "访问系统中尚未由专用工具覆盖的 API。path 为相对 API 路径（如 financial-safety 或 calendar/events），禁止 auth 路径。GET 默认可用；POST、PATCH、DELETE 需显式开启写入。",
+    description: "访问系统中尚未由专用工具覆盖的 API。path 为相对 API 路径（如 financial-safety 或 calendar/events），禁止 auth 路径。读取依赖凭证权限。开启写入且授予 record 后仅可新增流水。",
     inputSchema: {
       method: apiMethodSchema.default("GET"),
       path: z.string().min(1).max(300),

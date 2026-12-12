@@ -46,9 +46,10 @@ export const FINANCE_REPOSITORY = Symbol.for("family-finance.repository");
 export interface FinanceRepository {
   ensureBaseData(): Promise<void>;
   listMembers(): Promise<string[]>;
-  listFamilyMembers(): Promise<FamilyMemberInfo[]>;
+  listFamilyMembers(archived?: boolean): Promise<FamilyMemberInfo[]>;
   createMember(input: MemberInput): Promise<FamilyMemberInfo>;
   updateMember(id: string, input: MemberInput): Promise<FamilyMemberInfo>;
+  restoreMember(id: string): Promise<void>;
   deleteMember(id: string): Promise<void>;
   listAccountTypes(): Promise<AccountTypeOption[]>;
   createAccountType(input: AccountTypeInput): Promise<AccountTypeOption>;
@@ -104,7 +105,7 @@ export interface FinanceRepository {
   snapshotAllLiabilities(month: string): Promise<{ month: string; count: number }>;
   getMonthlyReview(month: string): Promise<MonthlyReviewStatus>;
   getMonthlySnapshot(month: string): Promise<MonthlySnapshotData>;
-  listAnnualSnapshotSummaries(year: string): Promise<YearlySnapshotInput[]>;
+  listAnnualSnapshotSummaries(year: string, months?: string[]): Promise<YearlySnapshotInput[]>;
   confirmMonthlySpending(month: string): Promise<MonthlyReviewStatus>;
   createLiability(input: CreateLiabilityInput): Promise<Liability>;
   updateLiability(id: string, input: CreateLiabilityInput, month?: string): Promise<Liability>;

@@ -13,10 +13,26 @@ if [ -n "${DATA_SQL_FILE:-}" ]; then
   test -f "$DATA_SQL_FILE"
 fi
 
+# Keep the running release available even when latest is replaced offline.
+cd "$APP_DIR"
+for service in api web; do
+  id=$(sudo "$DOCKER" compose -p family-finance-nas -f docker-compose.yml ps -aq "$service")
+  if [ -n "$id" ]; then
+    image=$(sudo "$DOCKER" inspect --format '{{.Image}}' "$id")
+    sudo "$DOCKER" tag "$image" "family-finance-nas-$service:previous"
+  fi
+done
 sudo mv "$ARCHIVE" /volume1/docker/family-finance/
 sudo gzip -dc "/volume1/docker/family-finance/family-finance-${VERSION}-amd64.tar.gz" | sudo "$DOCKER" load
 
-cd "$APP_DIR"
+# The root-owned config is provisioned once. Credentials never enter the archive.
+sudo test -f /volume1/docker/family-finance/backup.env
+sudo "$DOCKER" compose -p family-finance-nas -f docker-compose.yml stop web api
+sudo env DOCKER="$DOCKER" bash -ec 'set -a; source /volume1/docker/family-finance/backup.env; set +a; bash "$1" backup' _ "$HOME/database.sh"
+if [ "${BASELINE_EXISTING:-0}" = 1 ]; then
+  sudo "$DOCKER" compose -p family-finance-nas -f docker-compose.yml run --rm -T --no-deps api node apps/api/scripts/baseline.cjs
+fi
+sudo "$DOCKER" compose -p family-finance-nas -f docker-compose.yml run --rm -T --no-deps api npm run db:migrate
 sudo "$DOCKER" compose -p family-finance-nas -f docker-compose.yml \
   up -d --no-build --pull never --force-recreate api web
 
@@ -37,6 +53,7 @@ if [ -n "${DATA_SQL_FILE:-}" ]; then
     < "$DATA_SQL_FILE"
 fi
 
+sudo env DOCKER="$DOCKER" bash "$HOME/database.sh" audit
 sudo "$DOCKER" compose -p family-finance-nas -f docker-compose.yml ps
 sudo "$DOCKER" compose -p family-finance-nas -f docker-compose.yml \
   logs --tail=100 api web postgres

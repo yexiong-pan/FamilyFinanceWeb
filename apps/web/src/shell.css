@@ -1,0 +1,746 @@
+:root {
+  --ink: #222;
+  --muted: #666;
+  --rule: #e7e7e7;
+  --accent: #e21c50;
+  --blush: #fff0f2;
+  --rail: #fcfbfa;
+  --gutter: clamp(24px, 3vw, 48px);
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input {
+  font: inherit;
+}
+:where(.home-categories, .mobile-action-dock, .monthly-overview, .sheet-list, .record-grid) button,
+.search-trigger {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #b61947;
+  outline-offset: 3px;
+}
+.app-shell .app-sider,
+.app-sider .ant-layout-sider-trigger {
+  background: var(--rail) !important;
+  border-color: var(--rule);
+}
+.app-sider .brand-block {
+  height: 100px;
+  padding: 0 22px;
+  gap: 11px;
+  font-size: 20px;
+}
+.brand-mark,
+.auth-logo {
+  border: 0;
+  border-radius: 50%;
+}
+.brand-mark {
+  width: 44px;
+  height: 44px;
+}
+.brand-copy .ant-typography {
+  font-size: 21px;
+}
+.brand-subtitle {
+  font-size: 13px;
+  color: var(--muted);
+}
+.app-sider .ant-menu {
+  padding: 0 9px;
+  background: transparent;
+  border: 0 !important;
+  font-size: 16px;
+}
+.app-sider .ant-menu-item {
+  margin-inline: 0;
+  width: 100%;
+}
+.app-sider .ant-menu-item-selected {
+  font-weight: 650;
+}
+.app-sider .ant-menu-item-selected .anticon {
+  color: var(--accent);
+}
+.app-sider .ant-menu-item:nth-child(5) {
+  margin-bottom: 18px;
+}
+.app-sider .ant-menu-item:nth-child(6) {
+  margin-top: 20px;
+}
+.app-sider .ant-menu-inline-collapsed {
+  width: 100%;
+}
+.app-sider .ant-menu-inline-collapsed .ant-menu-item {
+  padding-inline: 17px;
+}
+.app-sider .ant-layout-sider-trigger {
+  height: 60px;
+  line-height: 60px;
+}
+.app-sider .ant-layout-sider-children {
+  height: auto;
+  padding-bottom: 20px;
+}
+.app-shell .app-header {
+  padding: 14px var(--gutter);
+  border: 0;
+  gap: 18px;
+  min-height: 72px;
+}
+.app-header .page-title {
+  font-size: 23px !important;
+  font-weight: 700;
+}
+.month-navigation {
+  border-radius: 24px;
+  height: 38px;
+}
+.month-navigation:focus-within {
+  outline: 2px solid var(--ink);
+}
+.month-navigation .ant-picker {
+  padding-inline: 4px;
+}
+.month-navigation .ant-picker-input input {
+  text-align: center;
+  font-weight: 500;
+  font-size: 15px;
+}
+.app-header .month-nav-button,
+.period-menu .month-nav-button {
+  height: 100%;
+  width: 34px;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+}
+.period-menu {
+  display: grid;
+  gap: 10px;
+}
+.period-menu .ant-picker {
+  border: none;
+  width: 136px;
+  box-shadow: none;
+}
+.app-header .header-refresh-button {
+  color: #666;
+}
+.search-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-left: auto;
+  width: min(30vw, 390px);
+  border-radius: 32px;
+  background: white;
+  box-shadow:
+    0 3px 14px #00000019,
+    0 0 1px #0002;
+  font-weight: 550;
+  transition: box-shadow 0.18s;
+}
+.search-trigger:hover {
+  box-shadow: 0 4px 18px #0002;
+}
+.search-trigger .anticon {
+  font-size: 20px;
+}
+.app-header .today-todo-trigger {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  box-shadow: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+}
+.today-todo-trigger .anticon {
+  font-size: 22px;
+}
+.today-todo-trigger .today-todo-count {
+  position: absolute;
+  right: -1px;
+  top: -2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  line-height: 16px;
+  font-size: 10px;
+}
+.app-header .user-menu-trigger .ant-avatar {
+  background: white;
+  border: 1.5px solid #333;
+  width: 27px !important;
+  height: 27px !important;
+  font-size: 19px;
+}
+.user-menu-name {
+  display: none;
+}
+.app-shell .app-content {
+  padding: 8px var(--gutter) 90px;
+}
+.app-header > .record-pill {
+  margin-left: 4px;
+}
+.app-shell .record-pill {
+  background: #151515;
+  border: none;
+  box-shadow: 0 2px 6px #0001;
+  height: 42px;
+  padding-inline: 22px;
+  font-size: 16px;
+  font-weight: 550;
+  flex: none;
+}
+.app-shell .record-pill:hover {
+  background: #333 !important;
+}
+.record-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.record-grid button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: 20px 0;
+  background: #f7f7f7;
+  border-radius: 16px;
+  font-weight: 550;
+}
+.record-grid button .anticon {
+  font-size: 25px;
+}
+.record-grid button:is(:hover, :focus-visible) {
+  background: var(--blush);
+  color: #b6103e;
+}
+.sheet-list {
+  display: flex;
+  flex-direction: column;
+}
+.sheet-list button {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  text-align: left;
+  min-height: 56px;
+  padding: 12px 6px;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 550;
+  font-size: 16px;
+}
+.sheet-list button:hover,
+.task-row:hover {
+  background: #f9f9f9;
+}
+.sheet-list button > .anticon:last-child,
+.task-row > .anticon:last-child {
+  margin-left: auto;
+  font-size: 14px;
+}
+.search-filters {
+  display: flex;
+  gap: 8px;
+  margin: 20px 0;
+}
+.search-filters .ant-picker {
+  flex: 0 0 146px;
+}
+.search-items {
+  overflow-y: auto;
+  max-height: 55dvh;
+  padding: 4px;
+}
+.search-items button {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.search-items small,
+.task-row small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.auth-card.ant-card {
+  border-color: var(--rule);
+  box-shadow: 0 12px 54px #0000000e;
+  border-radius: 26px;
+}
+.auth-card .ant-form {
+  text-align: left;
+}
+.auth-card .ant-btn {
+  height: 46px;
+  border-radius: 24px;
+}
+.app-content .ant-tabs-tab {
+  font-size: 16px;
+  font-weight: 550;
+}
+.app-content .ant-tabs-ink-bar {
+  height: 3px;
+  border-radius: 3px;
+}
+.app-content .ant-card-head-title {
+  font-weight: 650;
+}
+.app-content .ant-card {
+  box-shadow: none;
+}
+.app-content .ant-table-cell,
+.app-content .ant-statistic-content {
+  font-variant-numeric: tabular-nums;
+}
+.ant-segmented .ant-segmented-item-selected {
+  font-weight: 600;
+}
+body .ant-drawer-bottom .ant-drawer-section {
+  border-radius: 24px 24px 0 0;
+}
+body .ant-drawer-bottom .ant-drawer-body {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+.ant-drawer-header .ant-drawer-title,
+.ant-modal-header .ant-modal-title {
+  font-size: 19px;
+}
+@media (min-width: 768px) and (max-width: 1100px) {
+  .app-shell .app-header {
+    gap: 8px;
+    padding-inline: 18px;
+  }
+  .app-header .header-refresh-button {
+    display: none;
+  }
+  .app-header .search-trigger {
+    width: 42px;
+    min-height: 42px;
+    gap: 0;
+    font-size: 0;
+  }
+  .app-header .page-title {
+    font-size: 18px !important;
+  }
+  .app-header > .record-pill {
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  .app-header .header-actions {
+    flex: 0 0 auto;
+  }
+  .app-header .search-trigger {
+    flex-shrink: 0;
+  }
+  .app-header .month-navigation .ant-picker {
+    width: 110px;
+  }
+}
+@media (max-width: 767px) {
+  .app-shell .app-header {
+    min-height: 60px;
+    gap: 8px;
+    padding: 9px 14px;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--rule);
+  }
+  .app-header .page-title {
+    font-size: 17px !important;
+  }
+  .app-header .header-refresh-button,
+  .app-header .header-actions {
+    display: none;
+  }
+  .app-header .ant-picker {
+    width: 114px;
+  }
+  .app-header .month-nav-button {
+    flex-basis: 30px;
+    width: 30px;
+  }
+  .app-header .header-date-actions {
+    margin-left: auto;
+  }
+  .app-shell .app-content {
+    padding: 12px 14px 20px;
+    scroll-padding-bottom: 76px;
+  }
+  .app-shell.is-overview .app-header {
+    display: block;
+    position: static;
+    padding: 20px 20px 4px;
+    border: 0;
+  }
+  .is-overview .app-header > :not(.search-trigger) {
+    display: none !important;
+  }
+  .is-overview .search-trigger {
+    min-height: 52px;
+    width: 100%;
+    font-size: 16px;
+    box-shadow: 0 3px 16px #0002;
+  }
+  .is-overview .app-content {
+    padding: 0 20px 20px;
+  }
+  .is-overview .report-tabs.monthly > .ant-tabs-nav {
+    display: none;
+  }
+  .home-categories {
+    display: flex;
+    justify-content: space-between;
+    margin: 0 -4px 18px;
+    padding: 14px 0 0;
+    border-block-end: 1px solid var(--rule);
+  }
+  .home-categories button {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    align-items: center;
+    position: relative;
+    padding-bottom: 12px;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .home-categories img {
+    width: clamp(60px, 18.5vw, 84px);
+    aspect-ratio: 1;
+    object-fit: contain;
+  }
+  .home-categories [aria-current]::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    border-radius: 3px;
+    background: var(--ink);
+    height: 3px;
+    width: 52px;
+  }
+  .mobile-record-bar {
+    flex: none;
+    background: white;
+    display: grid;
+    place-items: center;
+    padding: 6px 0 10px;
+  }
+  .mobile-action-dock {
+    z-index: 12;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: white;
+    border-top: 1px solid var(--rule);
+    padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
+  }
+  .mobile-action-dock button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 50px;
+    color: #666;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .mobile-action-dock .anticon {
+    font-size: 23px;
+  }
+  .mobile-action-dock img {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+  }
+  .mobile-action-dock [aria-current] {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .app-shell .record-pill {
+    width: 120px;
+    height: 39px;
+    box-shadow: 0 3px 14px #0002;
+  }
+  .app-content .ant-card-head-title {
+    white-space: normal;
+  }
+  .app-content .ant-card-head-wrapper {
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .app-content .ant-card-extra {
+    max-width: 100%;
+  }
+  .ant-drawer-body .ant-form-item input,
+  .ant-modal-body input,
+  .auth-page input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 360px) {
+  .app-shell .app-header {
+    gap: 3px;
+    padding-inline: 7px;
+  }
+  .app-header .page-title {
+    font-size: 15px !important;
+  }
+  .app-header .month-navigation .ant-picker {
+    width: 99px;
+  }
+  .month-navigation .ant-picker-input input {
+    font-size: 13px;
+  }
+  .search-filters {
+    flex-wrap: wrap;
+  }
+}
+@media (min-width: 1101px) {
+  .app-sider .ant-menu {
+    padding: 0 12px;
+    font-size: 18px;
+  }
+  .app-sider .ant-menu .ant-menu-item {
+    height: 54px;
+    line-height: 54px;
+    margin-block: 7px;
+  }
+  .app-sider .ant-menu .ant-menu-item .anticon {
+    font-size: 21px;
+  }
+  .app-sider .ant-menu-item .anticon + span {
+    margin-inline-start: 16px;
+  }
+  .app-sider .ant-menu-inline-collapsed .ant-menu-item {
+    padding-inline: 13px;
+  }
+  .app-sider .brand-block {
+    padding-inline: clamp(22px, 2.2vw, 34px);
+    height: 115px;
+  }
+  .brand-copy .ant-typography {
+    font-size: 23px;
+  }
+  .brand-mark {
+    width: 52px;
+    height: 52px;
+  }
+  .app-shell .app-header {
+    min-height: 84px;
+  }
+  .app-header .page-title {
+    font-size: 26px !important;
+  }
+  .app-shell .record-pill {
+    padding-inline: 26px;
+    font-size: 17px;
+    height: 44px;
+  }
+  .search-trigger {
+    font-size: 17px;
+    height: 48px;
+  }
+}
+.app-content .asset-checkup-nav {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 0;
+}
+.asset-checkup-nav .ant-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0 10px;
+  height: 46px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.asset-checkup-nav .ant-btn[aria-current],
+.asset-checkup-nav .ant-btn:hover {
+  color: var(--ink) !important;
+  background: transparent !important;
+  font-weight: 650;
+}
+.asset-checkup-nav .ant-btn[aria-current] {
+  box-shadow: inset 0 -3px var(--ink);
+}
+.checkup-page .report-heading {
+  font-size: 24px;
+}
+.calendar-grid-card.ant-card {
+  margin-top: 16px;
+}
+.calendar-summary-metrics .calendar-summary-metric {
+  background: #fafafa;
+  border-color: #eee;
+  color: #444;
+}
+.calendar-summary-metrics .calendar-summary-metric strong {
+  color: var(--ink);
+}
+.calendar-grid-card .calendar-day.is-today .calendar-day-heading > span {
+  background: #222;
+  color: white;
+}
+.app-content .metric-card .ant-statistic-content,
+.app-content .safety-metric-card .ant-statistic-content {
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.app-content .ant-card-head {
+  border-bottom-color: transparent;
+}
+.app-content .ant-card-head + .ant-card-body {
+  padding-top: 6px;
+}
+.app-content .health-metric-card,
+.app-content .metric-card,
+.app-content .safety-metric-card:not(.is-danger) {
+  background: #f8f8f8;
+  border-color: transparent;
+}
+.app-content .ant-tag:not(.ant-tag-checkable) {
+  border-radius: 7px;
+}
+@media (max-width: 767px) {
+  .calendar-mobile-overview .calendar-mobile-finance > span,
+  .calendar-mobile-overview .calendar-mobile-supporting > span:not(.has-warning) {
+    background: #f7f7f7;
+    color: #444;
+  }
+  .calendar-mobile-overview .calendar-mobile-supporting > span {
+    grid-template-columns: auto 1fr;
+  }
+  .calendar-mobile-overview .calendar-mobile-supporting strong {
+    grid-column: 1/-1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .calendar-mobile-overview .calendar-mobile-finance strong {
+    font-size: 14px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .calendar-mobile-overview .calendar-mobile-finance small,
+  .calendar-mobile-overview .calendar-mobile-supporting small {
+    font-size: 12px;
+  }
+  .app-content .calendar-grid-card .ant-card-body {
+    padding: 2px;
+  }
+  .app-content .calendar-grid-card .calendar-month-grid {
+    gap: 2px;
+    padding: 4px;
+  }
+  .calendar-grid-card .calendar-day {
+    min-height: 73px;
+    padding: 4px 2px;
+  }
+  .asset-checkup-nav .ant-btn {
+    padding-inline: 5px;
+    font-size: 15px;
+  }
+  .checkup-page .report-heading {
+    font-size: 21px;
+  }
+  .app-content .ant-tabs-nav-list {
+    max-width: none;
+  }
+  .app-content .ant-tabs-tab {
+    font-size: 15px;
+  }
+}
+@media (max-width: 374px) {
+  .calendar-view-actions .ant-segmented-item-icon,
+  .calendar-view-actions .ant-btn-icon {
+    display: none;
+  }
+  .calendar-view-actions .ant-segmented-item-label {
+    padding-inline: 6px;
+  }
+  .calendar-view-actions .ant-btn {
+    padding-inline: 10px;
+  }
+  .calendar-day-heading small {
+    display: none;
+  }
+}
+@media (min-width: 768px) and (max-width: 850px) {
+  .app-shell .app-header {
+    padding-inline: 12px;
+    gap: 5px;
+  }
+  .app-header .month-nav-button {
+    flex-basis: 28px;
+    width: 28px;
+  }
+  .app-header .page-title {
+    font-size: 16px !important;
+  }
+  .app-header > .record-pill {
+    gap: 4px;
+  }
+}
+.app-sider .ant-menu-item:nth-child(5)::before {
+  content: "";
+  display: block;
+  position: absolute;
+  top: calc(100% + 8px);
+  inset-inline: 10px;
+  border-block-end: 1px solid var(--rule);
+}
+@media (min-width: 1101px) {
+  .app-sider .ant-menu-item:nth-child(5) {
+    margin-bottom: 21px;
+    overflow: visible;
+  }
+  .app-sider .ant-menu-item .ant-menu-title-content {
+    font-size: 18px;
+  }
+  .app-header .search-trigger {
+    font-size: 17px;
+  }
+  .app-header .month-navigation {
+    height: 44px;
+  }
+  .app-header .month-navigation .ant-picker-input input {
+    font-size: 17px;
+  }
+  .app-header .month-navigation .month-nav-button {
+    height: 100%;
+    width: 42px;
+    flex-basis: 42px;
+  }
+  .app-shell .ant-btn.record-pill {
+    padding-inline: 28px;
+    font-size: 18px;
+  }
+  .app-header .today-todo-trigger .anticon {
+    font-size: 23px;
+  }
+}

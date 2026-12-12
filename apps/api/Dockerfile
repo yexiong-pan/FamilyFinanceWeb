@@ -15,4 +15,4 @@ ENV API_PORT=4000
 
 EXPOSE 4000
 
-CMD ["sh", "-c", "npm run prisma:push -w @family-finance/api && npm run start -w @family-finance/api"]
+CMD ["node", "apps/api/dist/main.js"]

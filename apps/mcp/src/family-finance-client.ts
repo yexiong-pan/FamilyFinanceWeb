@@ -12,7 +12,7 @@ export class FamilyFinanceClient {
   private readonly fetchImplementation: typeof fetch;
 
   constructor(private readonly options: FamilyFinanceClientOptions) {
-    if (!options.sessionToken) throw new Error("缺少 FAMILY_FINANCE_MCP_SESSION_TOKEN。请先在家庭财务系统登录并配置会话令牌。");
+    if (!options.sessionToken) throw new Error("缺少 FAMILY_FINANCE_MCP_SESSION_TOKEN。请配置独立的 MCP 凭证。");
     this.baseUrl = new URL(ensureTrailingSlash(options.baseUrl));
     this.fetchImplementation = options.fetchImplementation ?? fetch;
   }
@@ -28,11 +28,17 @@ export class FamilyFinanceClient {
     }
 
     const url = this.createApiUrl(path, query);
+    const route = url.pathname.slice(this.baseUrl.pathname.length);
+    if (!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i.test(route) || /^auth(?:\/|$)/i.test(route)) {
+      throw new Error("MCP 不支持该路径");
+    }
+    if (method !== "GET" && !(method === "POST" && route === "transactions")) throw new Error("MCP 仅支持新增流水");
     const response = await this.fetchImplementation(url, {
       method,
+      redirect: "error",
       headers: {
         Accept: "application/json",
-        Cookie: `family_finance_session=${this.options.sessionToken}`,
+        Authorization: `Bearer ${this.options.sessionToken}`,
         ...(body === undefined ? {} : { "Content-Type": "application/json" })
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })

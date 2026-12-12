@@ -22,6 +22,11 @@ export class MortgageController {
   @Post()
   create(@Body() input: CreateMortgageInput): Promise<MortgageRecord> { return this.mortgageService.createMortgage(input); }
 
+  @Post(":id/monthly-repayments/:repaymentId/reverse")
+  reverseMonthlyRepayment(@Param("id") id: string, @Param("repaymentId") repaymentId: string) {
+    return this.mortgageService.reverseMonthlyRepayment(id, repaymentId);
+  }
+
   @Post(":id/monthly-repayments/confirm")
   confirmMonthlyRepayment(@Param("id") id: string, @Body() input: ConfirmMortgageMonthlyRepaymentInput): Promise<MortgageMonthlyRepayment> {
     return this.mortgageService.confirmMonthlyRepayment(id, input);

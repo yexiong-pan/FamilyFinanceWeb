@@ -9,6 +9,7 @@ datasource db {
 
 enum UserRole {
   OWNER
+  MEMBER
 }
 
 enum TransactionKind {
@@ -233,7 +234,7 @@ model User {
   avatarData   String?
   passwordHash String
   isActive     Boolean        @default(true)
-  role         UserRole       @default(OWNER)
+  role         UserRole       @default(MEMBER)
   memberships  FamilyMember[]
   sessions     AuthSession[]
   createdAt    DateTime       @default(now())
@@ -241,6 +242,8 @@ model User {
 }
 
 model AuthSession {
+  scopes    String[] @default([])
+  client    String   @default("web")
   id        String   @id @default(uuid())
   userId    String
   tokenHash String   @unique
@@ -296,52 +299,54 @@ model AuthSecurityEvent {
 }
 
 model Family {
-  id                    String                     @id @default(uuid())
-  name                  String
-  members               FamilyMember[]
-  accounts              Account[]
-  accountTypes          AccountTypeOption[]
-  categories            Category[]
-  transactions          FinanceTransaction[]
-  budgets               Budget[]
-  holdings              InvestmentHolding[]
+  id                        String                     @id @default(uuid())
+  name                      String
+  members                   FamilyMember[]
+  accounts                  Account[]
+  accountTypes              AccountTypeOption[]
+  categories                Category[]
+  transactions              FinanceTransaction[]
+  budgets                   Budget[]
+  holdings                  InvestmentHolding[]
   legacyInvestmentsMergedAt DateTime?
-  liabilities           Liability[]
-  liabilityRepayments   LiabilityRepayment[]
-  snapshots             AccountSnapshot[]
-  liabilitySnapshots    LiabilitySnapshot[]
-  investmentSnapshots   InvestmentSnapshot[]
-  monthlyReviews        MonthlyReview[]
-  auditLogs             AuditLog[]
-  importJobs            ImportJob[]
-  categoryMappings      CategoryMapping[]
-  recurringCashflows    RecurringCashflow[]
-  safetySettings        FinancialSafetySettings?
-  monthlyActions        MonthlyReviewAction[]
-  healthProfiles        MemberHealthProfile[]
-  bodyMeasurements      BodyMeasurement[]
-  exerciseLogs          ExerciseLog[]
-  glucoseRecords        BloodGlucoseRecord[]
-  hba1cRecords          Hba1cRecord[]
-  healthReviews         WeeklyHealthReview[]
-  medicationPlans       MedicationPlan[]
-  medicationDoses       MedicationDoseRecord[]
-  medicationInventory   MedicationInventoryEvent[]
-  healthFollowups       HealthFollowup[]
-  calendarEvents        CalendarEvent[]
-  mortgages             Mortgage[]
-  providentFundAccounts ProvidentFundAccount[]
-  createdAt             DateTime                   @default(now())
-  updatedAt             DateTime                   @updatedAt
+  liabilities               Liability[]
+  liabilityRepayments       LiabilityRepayment[]
+  snapshots                 AccountSnapshot[]
+  liabilitySnapshots        LiabilitySnapshot[]
+  investmentSnapshots       InvestmentSnapshot[]
+  monthlyReviews            MonthlyReview[]
+  auditLogs                 AuditLog[]
+  importJobs                ImportJob[]
+  categoryMappings          CategoryMapping[]
+  recurringCashflows        RecurringCashflow[]
+  safetySettings            FinancialSafetySettings?
+  monthlyActions            MonthlyReviewAction[]
+  healthProfiles            MemberHealthProfile[]
+  bodyMeasurements          BodyMeasurement[]
+  exerciseLogs              ExerciseLog[]
+  glucoseRecords            BloodGlucoseRecord[]
+  hba1cRecords              Hba1cRecord[]
+  healthReviews             WeeklyHealthReview[]
+  medicationPlans           MedicationPlan[]
+  medicationDoses           MedicationDoseRecord[]
+  medicationInventory       MedicationInventoryEvent[]
+  healthFollowups           HealthFollowup[]
+  calendarEvents            CalendarEvent[]
+  mortgages                 Mortgage[]
+  providentFundAccounts     ProvidentFundAccount[]
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
 }
 
 model FamilyMember {
+  archivedAt            DateTime?
+  financeTransactions   FinanceTransaction[]
   id                    String                     @id @default(uuid())
   familyId              String
   userId                String?
   name                  String
   icon                  String?
-  role                  UserRole                   @default(OWNER)
+  role                  UserRole                   @default(MEMBER)
   family                Family                     @relation(fields: [familyId], references: [id])
   user                  User?                      @relation(fields: [userId], references: [id])
   healthProfile         MemberHealthProfile?
@@ -362,28 +367,29 @@ model FamilyMember {
 }
 
 model Account {
-  id                 String               @id @default(uuid())
+  balanceRecordedAt  DateTime?
+  id                 String                 @id @default(uuid())
   familyId           String
   name               String
   type               String
   purpose            AssetPurpose?
   ownerName          String
-  currentValue       Decimal              @db.Decimal(18, 2)
-  cumulativeProfit   Decimal?             @db.Decimal(18, 2)
-  cashBalance        Decimal              @default(0) @db.Decimal(18, 2)
+  currentValue       Decimal                @db.Decimal(18, 2)
+  cumulativeProfit   Decimal?               @db.Decimal(18, 2)
+  cashBalance        Decimal                @default(0) @db.Decimal(18, 2)
   note               String?
   deletedAt          DateTime?
-  family             Family               @relation(fields: [familyId], references: [id])
+  family             Family                 @relation(fields: [familyId], references: [id])
   legacyPortfolioId  String?
-  legacyPortfolio    Account?             @relation("PortfolioSplit", fields: [legacyPortfolioId], references: [id])
-  convertedAssets    Account[]            @relation("PortfolioSplit")
+  legacyPortfolio    Account?               @relation("PortfolioSplit", fields: [legacyPortfolioId], references: [id])
+  convertedAssets    Account[]              @relation("PortfolioSplit")
   transactions       FinanceTransaction[]
   holdings           InvestmentHolding[]
   recurringCashflows RecurringCashflow[]
   snapshots          AccountSnapshot[]
   monthlyProfits     AccountMonthlyProfit[]
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
 }
 
 model AccountMonthlyProfit {
@@ -430,6 +436,10 @@ model Category {
 }
 
 model FinanceTransaction {
+  memberId        String?
+  member          FamilyMember?      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  importJobId     String?
+  importJob       ImportJob?         @relation(fields: [importJobId], references: [id])
   id              String             @id @default(uuid())
   familyId        String
   accountId       String?
@@ -452,6 +462,8 @@ model FinanceTransaction {
   updatedAt       DateTime           @updatedAt
 
   @@index([familyId, sourceRecordKey])
+  @@index([familyId, date])
+  @@index([importJobId])
 }
 
 model CategoryMapping {
@@ -610,6 +622,7 @@ model MortgageLoanPartRepayment {
 }
 
 model MortgageMonthlyRepayment {
+  reversalData              Json?
   id                        String                            @id @default(uuid())
   mortgageId                String
   month                     String
@@ -741,25 +754,26 @@ model LiabilitySnapshot {
 }
 
 model InvestmentSnapshot {
-  id             String            @id @default(uuid())
-  familyId       String
-  holdingId      String
-  month          String
-  investedAmount Decimal           @db.Decimal(18, 2)
-  marketValue    Decimal           @db.Decimal(18, 2)
-  contributionAmount Decimal       @default(0) @db.Decimal(18, 2)
-  redemptionAmount   Decimal       @default(0) @db.Decimal(18, 2)
-  redemptionCost     Decimal       @default(0) @db.Decimal(18, 2)
-  realizedProfit     Decimal       @default(0) @db.Decimal(18, 2)
-  confirmedAt    DateTime          @default(now())
-  family         Family            @relation(fields: [familyId], references: [id])
-  holding        InvestmentHolding @relation(fields: [holdingId], references: [id])
+  id                 String            @id @default(uuid())
+  familyId           String
+  holdingId          String
+  month              String
+  investedAmount     Decimal           @db.Decimal(18, 2)
+  marketValue        Decimal           @db.Decimal(18, 2)
+  contributionAmount Decimal           @default(0) @db.Decimal(18, 2)
+  redemptionAmount   Decimal           @default(0) @db.Decimal(18, 2)
+  redemptionCost     Decimal           @default(0) @db.Decimal(18, 2)
+  realizedProfit     Decimal           @default(0) @db.Decimal(18, 2)
+  confirmedAt        DateTime          @default(now())
+  family             Family            @relation(fields: [familyId], references: [id])
+  holding            InvestmentHolding @relation(fields: [holdingId], references: [id])
 
   @@unique([holdingId, month])
   @@index([familyId, month])
 }
 
 model MonthlyReview {
+  revision               Int                   @default(0)
   id                     String                @id @default(uuid())
   familyId               String
   month                  String
@@ -782,24 +796,25 @@ model MonthlyReview {
 }
 
 model RecurringCashflow {
-  id            String          @id @default(uuid())
-  familyId      String
-  name          String
-  kind          TransactionKind
-  amount        Decimal         @db.Decimal(18, 2)
-  dayOfMonth    Int
-  memberName    String?
-  accountId     String?
-  categoryId    String?
-  expenseNature ExpenseNature?
-  startMonth    String?
-  endMonth      String?
-  isActive      Boolean         @default(true)
-  family        Family          @relation(fields: [familyId], references: [id])
-  account       Account?        @relation(fields: [accountId], references: [id])
-  category      Category?       @relation(fields: [categoryId], references: [id])
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  includedThroughMonth String?
+  id                   String          @id @default(uuid())
+  familyId             String
+  name                 String
+  kind                 TransactionKind
+  amount               Decimal         @db.Decimal(18, 2)
+  dayOfMonth           Int
+  memberName           String?
+  accountId            String?
+  categoryId           String?
+  expenseNature        ExpenseNature?
+  startMonth           String?
+  endMonth             String?
+  isActive             Boolean         @default(true)
+  family               Family          @relation(fields: [familyId], references: [id])
+  account              Account?        @relation(fields: [accountId], references: [id])
+  category             Category?       @relation(fields: [categoryId], references: [id])
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
 
   @@index([familyId, isActive])
   @@index([familyId, kind])
@@ -1111,15 +1126,16 @@ model CalendarEventParticipant {
 }
 
 model AccountSnapshot {
-  id          String   @id @default(uuid())
+  recordedAt  DateTime? @updatedAt
+  id          String    @id @default(uuid())
   familyId    String
   accountId   String
   date        DateTime
-  value       Decimal  @db.Decimal(18, 2)
-  cashBalance Decimal? @db.Decimal(18, 2)
-  family      Family   @relation(fields: [familyId], references: [id])
-  account     Account  @relation(fields: [accountId], references: [id])
-  createdAt   DateTime @default(now())
+  value       Decimal   @db.Decimal(18, 2)
+  cashBalance Decimal?  @db.Decimal(18, 2)
+  family      Family    @relation(fields: [familyId], references: [id])
+  account     Account   @relation(fields: [accountId], references: [id])
+  createdAt   DateTime  @default(now())
 
   @@unique([accountId, date])
 }
@@ -1137,15 +1153,16 @@ model AuditLog {
 }
 
 model ImportJob {
-  id          String   @id @default(uuid())
-  familyId    String
-  fileName    String
-  status      String
-  totalRows   Int      @default(0)
-  successRows Int      @default(0)
-  failedRows  Int      @default(0)
-  message     String?
-  family      Family   @relation(fields: [familyId], references: [id])
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  transactions FinanceTransaction[]
+  id           String               @id @default(uuid())
+  familyId     String
+  fileName     String
+  status       String
+  totalRows    Int                  @default(0)
+  successRows  Int                  @default(0)
+  failedRows   Int                  @default(0)
+  message      String?
+  family       Family               @relation(fields: [familyId], references: [id])
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
 }

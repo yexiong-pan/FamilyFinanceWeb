@@ -1,3 +1,5 @@
+import { currentFinanceMonth } from "./finance-values";
+import { OwnerOnly } from "../auth/access-policy";
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from "@nestjs/common";
 import type {
   Account,
@@ -39,7 +41,7 @@ export class FinanceController {
   constructor(@Inject(FinanceService) private readonly financeService: FinanceService) {}
 
   @Get("dashboard/summary")
-  getDashboardSummary(@Query("month") month = "2026-06") {
+  getDashboardSummary(@Query("month") month = currentFinanceMonth()) {
     return this.financeService.getDashboardSummary(month);
   }
 
@@ -53,16 +55,27 @@ export class FinanceController {
     return this.financeService.listFamilyMembers();
   }
 
+  @OwnerOnly()
+  @Get("family-members/archived")
+  archivedMembers() { return this.financeService.listFamilyMembers(true); }
+
+  @OwnerOnly()
+  @Post("family-members/:id/restore")
+  async restoreMember(@Param("id") id: string) { await this.financeService.restoreMember(id); return { id }; }
+
+  @OwnerOnly()
   @Post("family-members")
   createMember(@Body() input: MemberInput): Promise<FamilyMemberInfo> {
     return this.financeService.createMember(input);
   }
 
+  @OwnerOnly()
   @Patch("family-members/:id")
   updateMember(@Param("id") id: string, @Body() input: MemberInput): Promise<FamilyMemberInfo> {
     return this.financeService.updateMember(id, input);
   }
 
+  @OwnerOnly()
   @Delete("family-members/:id")
   deleteMember(@Param("id") id: string): Promise<void> {
     return this.financeService.deleteMember(id);

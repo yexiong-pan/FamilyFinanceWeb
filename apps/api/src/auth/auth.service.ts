@@ -40,7 +40,7 @@ export class AuthService {
       throw new UnauthorizedException("邮箱或密码错误");
     }
     const member = user.memberships[0];
-    if (!member || member.familyId !== FAMILY_ID) throw new UnauthorizedException("账号未关联当前家庭");
+    if (!member || member.archivedAt || member.familyId !== FAMILY_ID) throw new UnauthorizedException("账号未关联当前家庭");
     const token = randomBytes(32).toString("base64url");
     await this.prisma.authSession.create({
       data: { userId: user.id, tokenHash: hashToken(token), expiresAt: addDays(SESSION_DAYS) }
@@ -67,8 +67,8 @@ export class AuthService {
     });
     if (!session || session.expiresAt <= new Date() || !session.user.isActive) throw new UnauthorizedException();
     const member = session.user.memberships[0];
-    if (!member || member.familyId !== FAMILY_ID) throw new UnauthorizedException();
-    return toAuthenticatedUser(session.user, member);
+    if (!member || member.archivedAt || member.familyId !== FAMILY_ID) throw new UnauthorizedException();
+    return { ...toAuthenticatedUser(session.user, member), ...(session.client === "mcp" ? { scopes: session.scopes } : {}) };
   }
 
   async logout(token?: string): Promise<void> {
@@ -88,7 +88,7 @@ export class AuthService {
 
   async createInvitation(user: AuthenticatedUser, memberId: string): Promise<{ code: string; expiresAt: string }> {
     const member = await this.prisma.familyMember.findFirst({ where: { id: memberId, familyId: user.familyId } });
-    if (!member) throw new BadRequestException("家庭成员不存在");
+    if (!member || member.archivedAt) throw new BadRequestException("家庭成员不存在");
     if (member.userId) throw new BadRequestException("该家庭成员已绑定登录账号");
     const code = randomBytes(18).toString("base64url");
     const expiresAt = addDays(7);
@@ -115,13 +115,13 @@ export class AuthService {
       throw new BadRequestException("该邮箱已注册");
     }
     const member = await this.prisma.familyMember.findFirst({ where: { id: invitation.memberId, familyId: invitation.familyId } });
-    if (!member || member.userId) {
+    if (!member || member.archivedAt || member.userId || member.familyId !== FAMILY_ID) {
       await this.recordInvitationFailure(rateLimitPolicies, email, context.sourceIp);
       throw new BadRequestException("该家庭成员已绑定登录账号");
     }
     const user = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.user.create({ data: { email, displayName: member.name, passwordHash: await hashPassword(input.password) } });
-      await tx.familyMember.update({ where: { id: member.id }, data: { userId: created.id } });
+      const created = await tx.user.create({ data: { email, displayName: member.name, role: "MEMBER", passwordHash: await hashPassword(input.password) } });
+      await tx.familyMember.update({ where: { id: member.id, userId: null, archivedAt: null }, data: { userId: created.id, role: "MEMBER" } });
       await tx.authInvitation.update({ where: { id: invitation.id }, data: { usedAt: new Date() } });
       return created;
     });
@@ -225,13 +225,14 @@ function invitationRateLimitPolicies(invitationCode: string, sourceIp: string): 
   ];
 }
 function addDays(days: number) { const value = new Date(); value.setDate(value.getDate() + days); return value; }
-function toAuthenticatedUser(user: { id: string; email: string; displayName: string; avatarData?: string | null }, member: { id: string; familyId: string }) {
+function toAuthenticatedUser(user: { id: string; email: string; displayName: string; avatarData?: string | null }, member: { id: string; familyId: string; role: "OWNER" | "MEMBER"; name: string }) {
   return {
     userId: user.id,
     familyId: member.familyId,
     memberId: member.id,
     email: user.email,
-    displayName: user.displayName,
+    displayName: member.name,
+    role: member.role,
     avatarData: user.avatarData ?? undefined
   };
 }

@@ -130,6 +130,9 @@ const CALENDAR_MEMBER_TAG_COLORS = ["magenta", "purple", "cyan", "orange", "gree
 export type QuickHealthKind = "medication" | "body" | "glucose" | "exercise" | "strength";
 
 interface CalendarPageProps {
+  openDay?: string;
+  onDayOpened?: () => void;
+  healthMembers?: FamilyMemberInfo[];
   monthKey: string;
   tab: CalendarTabKey;
   memberId: string;
@@ -144,11 +147,13 @@ interface CalendarPageProps {
 }
 
 export function CalendarPage({
+  openDay,onDayOpened,
   monthKey,
   tab,
   memberId,
   density,
   members,
+  healthMembers = members,
   onTabChange,
   onMemberChange,
   onDensityChange,
@@ -183,6 +188,7 @@ export function CalendarPage({
     let active = true;
     setLoading(true);
     setError(undefined);
+    setData(undefined);
     setSelectedDate(undefined);
     void getCalendarData(calendarView, period, memberId)
       .then((nextData) => {
@@ -204,6 +210,12 @@ export function CalendarPage({
     [data?.days]
   );
   const selectedDay = selectedDate ? dayByDate.get(selectedDate) : undefined;
+  useEffect(()=>{
+    if(openDay && data?.period===openDay.slice(0,7) && tab==="month" && !loading) {
+      setSelectedDate(openDay);
+      onDayOpened?.();
+    }
+  },[data,tab,openDay,onDayOpened,loading]);
   const openCalendarDate = (date: string) => {
     if (tab === "month" && monthKey === date.slice(0, 7)) {
       setPendingSelectedDate(undefined);
@@ -315,8 +327,8 @@ export function CalendarPage({
         open={Boolean(quickHealthKind)}
         kind={quickHealthKind}
         date={selectedDate}
-        members={members}
-        defaultMemberId={selectedMember?.id}
+        members={healthMembers}
+        defaultMemberId={healthMembers.find(row => row.id === selectedMember?.id)?.id ?? healthMembers[0]?.id}
         mobile={!screens.md}
         onClose={() => setQuickHealthKind(undefined)}
         onSaved={() => {

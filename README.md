@@ -19,11 +19,11 @@
 | 报表与复盘 | 提供月报、年报、收支分类占比、家庭成员收支、净资产和现金流趋势；可确认月度账务、填写复盘结论并跟踪下月行动。 |
 | 资产与负债 | 在资产清单逐项记录银行卡、基金和股票的月末余额与累计收益，查看多月趋势；维护负债与还款记录。房贷可在“房贷公积金”模块管理。 |
 | 房贷公积金 | 管理商业贷、公积金贷和组合贷；生成完整还款计划，维护利率调整，预测上海公积金月冲与银行卡补款，并登记每期实际还款。 |
-| 资金安全 | 基于可用流动资金、未来 30 天刚性支出和还款，估算安全可支配金额与应急金覆盖情况；可维护周期性收支。 |
-| 家庭与权限 | 通过登录保护家庭数据；管理家庭成员、账户类型和收支分类；已登录成员可创建邀请码邀请其他成员加入。 |
+| 资金安全 | 按上海日期计算未来 30 天的最低余额、预计期末结余和应急金覆盖情况。已反映在账户余额里的周期收支可标记为已计入。 |
+| 家庭与权限 | 通过登录保护家庭数据；管理家庭成员、账户类型和收支分类；管理员可邀请、归档和恢复成员。普通成员只可查看、修改和导出自己的健康记录。 |
 | 健康管理 | 按成员记录身体数据、运动、血糖和 HbA1c；维护医生既定的用药计划、服药完成情况、药品库存及复诊安排。 |
 | 日历与提醒 | 以月历或年历汇总收支、还款、健康记录和复诊；支持家庭日程、纪念日，以及按成员筛选和当天快速记录。 |
-| Codex 集成 | 通过本地 MCP 查询财务、健康和日程；可在显式开启后由 Codex 写入数据。 |
+| Codex 集成 | 使用独立凭证按授权范围查询财务、健康和日程。拥有 record 权限并显式开启写入后可新增流水。 |
 
 ## 房贷公积金
 
@@ -87,9 +87,12 @@ API_PORT=4000
 
 ### 1.3 启动
 
+原来通过直接推送结构创建的开发库，首次运行迁移前需要备份并[验证基线](docs/database-operations.md)。空库直接执行下列命令。
+
 ```bash
 npm run dev:db
-npm run prisma:push -w @family-finance/api
+npm run db:generate
+npm run db:migrate
 npm run dev
 ```
 
@@ -100,6 +103,7 @@ npm run dev:db:down  # 停止本地数据库，保留数据卷
 npm run dev:api      # 只启动 API
 npm run dev:web      # 只启动 Web
 npm run test
+npm run test:e2e   # 临时 PostgreSQL 和 Chrome，自动清理
 npm run typecheck
 npm run build
 ```
@@ -148,12 +152,15 @@ WEB_PORT=5173
 ### 2.3 使用 Container Manager 部署
 
 1. 在群晖套件中心安装 `Container Manager`。
-2. 打开 `Container Manager -> 项目 -> 新增`。
-3. 项目名称填写 `family-finance`。
-4. 项目路径选择 `/volume1/docker/family-finance/app`。
-5. 使用项目根目录的 `docker-compose.yml`。
-6. 选择构建并启动项目。
-7. 等待 `postgres`、`api`、`web` 三个服务正常运行。
+2. 在 NAS 终端切换到 `/volume1/docker/family-finance/app`，确认项目名为 `family-finance-nas`，备好离线镜像和配置。
+3. 空库首次部署时依次执行以下命令。已有数据库按 [数据库运行手册](docs/database-operations.md) 演练升级，首次切换迁移方式先登记基线。
+4. 在 Container Manager 查看三个服务的健康状态。
+
+```bash
+docker compose -p family-finance-nas up -d --wait postgres
+docker compose -p family-finance-nas run --rm -T --no-deps api npm run db:migrate
+docker compose -p family-finance-nas up -d --no-build --pull never api web
+```
 
 访问地址：
 
@@ -171,11 +178,11 @@ docker compose -p family-finance-nas exec -e INITIAL_USER_PASSWORD api \
 unset INITIAL_USER_PASSWORD
 ```
 
-首次账号创建后，网站只提供登录；其他成员由已登录用户在“设置 -> 家庭成员”中生成邀请码。生产环境应通过 HTTPS 反向代理访问，不要直接把数据库或 API 端口暴露到公网。
+首次账号创建后，网站只提供登录；其他成员由管理员在“设置 -> 家庭成员”中生成邀请码。生产环境应通过 HTTPS 反向代理访问，不要直接把数据库或 API 端口暴露到公网。
 
 ### 2.4 使用命令行部署
 
-在安装了 Docker Compose 的主机上也可以执行：
+下面命令用于允许在线构建的新环境，已有 NAS 使用 [离线发布手册](docs/nas-release.md)。
 
 ```bash
 npm run nas:config
@@ -190,13 +197,13 @@ docker compose -p family-finance-nas logs -f api
 npm run nas:down
 ```
 
-PostgreSQL 数据保存在 `POSTGRES_DATA_PATH`，停止、重建或升级容器不会清空该目录。本阶段不配置自动备份。
+PostgreSQL 数据保存在 `POSTGRES_DATA_PATH`，停止、重建或升级容器不会清空该目录。每日加密备份、异机复制、恢复演练和首次升级的配置见 [数据库运行手册](docs/database-operations.md)。
 
 ### 2.5 更新版本
 
 NAS 当前无法稳定访问 Docker Hub，因此不要在 NAS 上重新构建镜像。统一在 Mac 上构建 `linux/amd64` API/Web 镜像，离线传输到 NAS 后使用 `--no-build --pull never` 启动。
 
-普通代码更新、数据库表结构变更、检查及回滚的完整命令见 [NAS 离线发布流程](docs/nas-release.md)。API 容器启动时会运行 `prisma db push`；涉及删除、重命名或类型转换等破坏性结构变更时，必须先设计兼容的数据迁移步骤，不能直接依赖 `db push`。
+普通代码更新、数据库表结构变更、检查及回滚的完整命令见 [NAS 离线发布流程](docs/nas-release.md)。API 启动只连接数据库。发布时用 `npm run db:migrate` 应用已审查的 SQL。旧库首次切换需要先在副本核对并登记基线。
 
 旧版投资转独立资产需要单独执行数据迁移。命令默认只读预检，生产操作见 [NAS 投资资产迁移](docs/nas-release.md#旧投资转独立资产)。
 

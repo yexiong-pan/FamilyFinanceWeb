@@ -51,7 +51,7 @@ describe("PrismaFinanceRepository transaction paging", () => {
       where: expect.objectContaining({
         kind: "expense",
         categoryName: "餐饮",
-        memberName: "雄哥",
+        OR: [{ member: { name: "雄哥" } }, { memberId: null, memberName: "雄哥" }],
         confirmedAt: null,
         category: { expenseNature: "necessary" },
         amount: { gte: "10.00", lte: "500.00" }
@@ -73,12 +73,13 @@ describe("PrismaFinanceRepository transaction imports", () => {
     const executeRaw = vi.fn(async (..._args: unknown[]) => 1);
     const client = {
       category: {
-        findFirst: vi.fn(async () => ({ id: "category-food", name: "餐饮" }))
+        findMany: vi.fn(async () => [{ id: "category-food", name: "餐饮", kind: "expense" }])
       },
       financeTransaction: {
         findMany,
         createMany
       },
+      importJob: { create: vi.fn(async () => ({ id: "job" })) },
       $executeRaw: executeRaw
     };
     const repository = new PrismaFinanceRepository({
@@ -138,12 +139,13 @@ describe("PrismaFinanceRepository transaction imports", () => {
     ));
     const client = {
       category: {
-        findFirst: vi.fn(async () => ({ id: "category-food", name: "餐饮" }))
+        findMany: vi.fn(async () => [{ id: "category-food", name: "餐饮", kind: "expense" }])
       },
       financeTransaction: {
         findMany,
         createMany
       },
+      importJob: { create: vi.fn(async () => ({ id: "job" })) },
       $executeRaw: vi.fn(async () => 1)
     };
     const repository = new PrismaFinanceRepository({
@@ -220,6 +222,7 @@ describe("PrismaFinanceRepository liability balances", () => {
   it("keeps an existing historical repayment arrangement when confirming a monthly review", async () => {
     const upsert = vi.fn();
     const repository = new PrismaFinanceRepository({
+      $transaction: async (callback: any) => callback({
       liability: {
         findMany: vi.fn(async () => [{
           id: "liability-1",
@@ -241,8 +244,7 @@ describe("PrismaFinanceRepository liability balances", () => {
           updatedAt: new Date("2026-07-01T00:00:00.000Z")
         }])
       },
-      $transaction: async (callback: any) => callback({
-        liabilitySnapshot: { upsert },
+        liabilitySnapshot: { upsert, count: vi.fn(async () => 1) },
         monthlyReview: { upsert: vi.fn() }
       })
     } as never);
@@ -346,6 +348,7 @@ describe("PrismaFinanceRepository account edits", () => {
         purpose: "emergency",
         ownerName: "家庭共同",
         currentValue: "1500.00",
+        balanceRecordedAt: expect.any(Date),
         cashBalance: "0.00",
         note: "更新余额"
       }
@@ -490,7 +493,7 @@ describe("PrismaFinanceRepository category edits", () => {
     const transactions = await repository.listTransactions({ month: "2026-06" });
 
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      include: { category: { select: { name: true } } }
+      include: { category: { select: { name: true } }, member: { select: { name: true } } }
     }));
     expect(transactions[0]?.categoryName).toBe("待分类支出");
   });
@@ -833,7 +836,7 @@ describe("PrismaFinanceRepository transaction confirmation", () => {
     }));
     const repository = new PrismaFinanceRepository({
       category: { findFirst: vi.fn(async () => ({ id: "category-food" })) },
-      financeTransaction: { update }
+      financeTransaction: { update, findFirstOrThrow: async () => ({}) }
     } as never);
     repository.ensureBaseData = async () => undefined;
 
@@ -872,7 +875,7 @@ describe("PrismaFinanceRepository transaction confirmation", () => {
       createdAt: new Date(),
       updatedAt: new Date()
     }));
-    const repository = new PrismaFinanceRepository({ financeTransaction: { update } } as never);
+    const repository = new PrismaFinanceRepository({ financeTransaction: { update, findFirstOrThrow: async () => ({}) } } as never);
     repository.ensureBaseData = async () => undefined;
 
     await repository.confirmTransaction("transaction-1");
@@ -1058,7 +1061,7 @@ describe("PrismaFinanceRepository snapshot queries", () => {
 
     try {
       await expect(repository.listAccountsForMonth("2026-07")).resolves.toEqual([
-        expect.objectContaining({ currentValue: "900.00", cashBalance: "60.00", cumulativeProfit: "62.00", snapshotStatus: "missing" })
+        expect.objectContaining({ currentValue: "0.00", cashBalance: "0.00", cumulativeProfit: "62.00", snapshotStatus: "missing", balanceRecordedAt: undefined })
       ]);
       await expect(repository.listHoldingsForMonth("2026-07")).resolves.toEqual([
         expect.objectContaining({ snapshotStatus: "missing" })
@@ -1149,7 +1152,13 @@ describe("PrismaFinanceRepository snapshot queries", () => {
         }
       ]);
     const repository = new PrismaFinanceRepository({
+      $transaction: function (fn: (db: unknown) => unknown) { return fn(this); },
+      account: { findMany: vi.fn(async () => [{
+        id: "a1", createdAt: new Date("2026-01-01"), monthlyProfits: [],
+        snapshots: [{ date: new Date("2026-06-30"), value: "800" }, { date: new Date("2026-07-31"), value: "1000" }]
+      }]) },
       monthlyReview: {
+        findMany: vi.fn(async () => ["2026-06","2026-07"].map(month => ({ month, assetsConfirmedAt: new Date("2026-08-01") }))),
         findUnique: vi.fn(async () => ({
           spendingConfirmedAt: new Date(),
           incomeConfirmedAt: new Date(),
@@ -1168,6 +1177,7 @@ describe("PrismaFinanceRepository snapshot queries", () => {
     await expect((repository as any).getMonthlySnapshot("2026-07")).resolves.toEqual({
       month: "2026-07",
       review: {
+        revision: 0,
         month: "2026-07",
         spending: true,
         income: true,

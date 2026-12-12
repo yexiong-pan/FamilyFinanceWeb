@@ -1,3 +1,4 @@
+import { reverseLatestRepayment, type RepaymentBefore } from "./mortgage-reversal";
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
@@ -43,7 +44,6 @@ export class MortgageService {
 
   async listMortgages(): Promise<MortgageRecord[]> {
     await this.financeRepository.ensureBaseData();
-    await this.ensureProvidentFundParticipants();
     const mortgages = await this.prisma.mortgage.findMany({
       where: { familyId: FAMILY_ID, deletedAt: null },
       include: mortgageInclude,
@@ -126,7 +126,7 @@ export class MortgageService {
       if (confirmedByMortgage.has(mortgage.id)) return [];
       const dueDate = dueDateForMonth(month, mortgage.repaymentDay);
       const parts = mortgage.loanParts.flatMap((part) => {
-        if (part.remainingPeriods <= 0) return [];
+        if (part.remainingPeriods <= 0 || part.firstRepaymentDate.slice(0, 7) > month) return [];
         const installment = buildMortgageInstallments({
           outstandingPrincipal: part.outstandingPrincipal,
           annualRate: mortgageRateAt(part.rateVersions, dueDate),
@@ -188,10 +188,14 @@ export class MortgageService {
       throw new BadRequestException("房贷现金流日期范围不正确");
     }
     const startMonth = startDate.slice(0, 7);
-    const [mortgages, plan, firstMonthCashflows] = await Promise.all([
-      this.listMortgages(),
-      this.planning(startMonth),
-      this.monthlyCashflows(startMonth)
+    const mortgages = await this.listMortgages();
+    if (!mortgages.length) return [];
+    const [plan, confirmedRows] = await Promise.all([
+      this.planning(startMonth, mortgages),
+      this.prisma.mortgageMonthlyRepayment.findMany({
+        where: { mortgage: {familyId:FAMILY_ID,deletedAt:null}, month: {gte:startMonth,lte:endDate.slice(0,7)} },
+        select: { mortgageId:true, dueDate:true, totalAmount:true, providentFundOffset:true, selfFundAmount:true }
+      })
     ]);
     const mortgageById = new Map(mortgages.map((mortgage) => [mortgage.id, mortgage]));
     const projected = plan.monthlyOffset.flatMap((forecast) => forecast.repaymentEvents.flatMap((event) => {
@@ -207,11 +211,24 @@ export class MortgageService {
         selfFundAmount: event.selfFundAmount
       }] : [];
     }));
-    const confirmed = firstMonthCashflows.filter((cashflow) => cashflow.status === "confirmed");
-    const confirmedKeys = new Set(confirmed.map((cashflow) => `${cashflow.mortgageId}:${cashflow.dueDate}`));
-    return [...projected.filter((cashflow) => !confirmedKeys.has(`${cashflow.mortgageId}:${cashflow.dueDate}`)), ...confirmed]
+    const confirmed = confirmedRows.flatMap(row => {
+      const mortgage = mortgageById.get(row.mortgageId);
+      return mortgage ? [{mortgageId:row.mortgageId, mortgageName:mortgage.name, liabilityId:mortgage.liabilityId,
+        status:"confirmed" as const, dueDate:day(row.dueDate), totalAmount:money(row.totalAmount),
+        providentFundOffset:money(row.providentFundOffset),selfFundAmount:money(row.selfFundAmount)}] : [];
+    });
+    const key = (row: MortgageCashflow) => row.mortgageId + ":" + row.dueDate.slice(0,7);
+    const confirmedKeys = new Set(confirmed.map(key));
+    return [...projected.filter(row => !confirmedKeys.has(key(row))), ...confirmed]
       .filter((cashflow) => cashflow.dueDate >= startDate && cashflow.dueDate <= endDate)
       .sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.mortgageId.localeCompare(right.mortgageId));
+  }
+
+  async reverseMonthlyRepayment(mortgageId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`mortgage-confirm:${FAMILY_ID}`}))`);
+      return reverseLatestRepayment(tx, FAMILY_ID, mortgageId, id);
+    }, { isolationLevel: "Serializable" });
   }
 
   async confirmMonthlyRepayment(mortgageId: string, input: ConfirmMortgageMonthlyRepaymentInput): Promise<MortgageMonthlyRepayment> {
@@ -219,7 +236,6 @@ export class MortgageService {
     if (!Array.isArray(input.parts) || !input.parts.length) throw new BadRequestException("请填写各贷款分段的实际本金和利息");
     if (!Array.isArray(input.providentFundTransactions)) throw new BadRequestException("请确认公积金实际缴存和月冲明细");
     await this.financeRepository.ensureBaseData();
-    await this.ensureProvidentFundParticipants();
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`mortgage-confirm:${FAMILY_ID}`}))`);
       const existing = await tx.mortgageMonthlyRepayment.findUnique({
@@ -237,6 +253,9 @@ export class MortgageService {
       if (!dueDate.startsWith(`${input.month}-`)) throw new BadRequestException("还款日期必须属于所选月份");
       date(dueDate, "还款日期");
       if (dueDate > shanghaiToday()) throw new BadRequestException("还款日尚未到达，暂不能确认实际还款");
+      if (activeParts.some(part => day(part.firstRepaymentDate).slice(0, 7) > input.month)) {
+        throw new BadRequestException("还款月份早于贷款首期");
+      }
       const latestConfirmed = await tx.mortgageMonthlyRepayment.findFirst({ where: { mortgageId }, orderBy: { dueDate: "desc" } });
       if (latestConfirmed && day(latestConfirmed.dueDate) >= dueDate) throw new BadRequestException("只能按还款日期正序确认，不能补录到已确认月份之前");
       const laterSharedFundConfirmation = await tx.mortgageMonthlyRepayment.findFirst({
@@ -294,11 +313,14 @@ export class MortgageService {
         bankAccount = await tx.account.findFirst({ where: { id: input.bankAccountId, familyId: FAMILY_ID, deletedAt: null }, select: { id: true } });
         if (!bankAccount) throw new BadRequestException("银行卡扣款账户不存在");
       }
+      const previous = await tx.liabilitySnapshot.findUnique({
+        where: { liabilityId_month: { liabilityId: mortgage.liabilityId, month: input.month } }
+      });
       const monthlyRepayment = await tx.mortgageMonthlyRepayment.create({ data: { mortgageId, month: input.month, dueDate: date(dueDate, "还款日期"), totalAmount: centsToMoney(totalCents), providentFundOffset: centsToMoney(totalOffsetCents), selfFundAmount: centsToMoney(selfFundCents), note: optionalText(input.note) } });
       await Promise.all(partRepayments.map(({ part, principalCents, interestCents, sequence }) => tx.mortgageLoanPartRepayment.create({ data: { loanPartId: part.id, monthlyRepaymentId: monthlyRepayment.id, sequence, dueDate: date(dueDate, "还款日期"), principal: centsToMoney(principalCents), interest: centsToMoney(interestCents), source: "manual", note: optionalText(input.note) } })));
       await Promise.all(partRepayments.map(({ part, principalCents }) => tx.mortgageLoanPart.update({ where: { id: part.id }, data: { outstandingPrincipal: centsToMoney(Math.max(0, decimalToCents(part.outstandingPrincipal) - principalCents)), remainingPeriods: Math.max(0, part.remainingPeriods - 1) } })));
       await Promise.all(accountUpdates.flatMap(({ account, basicBalanceCents, supplementaryBalanceCents, basicContributionCents, supplementaryContributionCents, basicOffsetCents, supplementaryOffsetCents }) => [
-        tx.providentFundAccount.update({ where: { id: account.id }, data: { basicBalance: centsToMoney(basicBalanceCents), supplementaryBalance: centsToMoney(supplementaryBalanceCents), balanceUpdatedOn: date(dueDate, "还款日期") } }),
+        tx.providentFundAccount.update({ where: { id: account.id, updatedAt: account.updatedAt, isActive: true }, data: { basicBalance: centsToMoney(basicBalanceCents), supplementaryBalance: centsToMoney(supplementaryBalanceCents), balanceUpdatedOn: date(dueDate, "还款日期") } }),
         tx.providentFundAccountTransaction.create({ data: { accountId: account.id, mortgageMonthlyRepaymentId: monthlyRepayment.id, month: input.month, date: date(dueDate, "还款日期"), type: "monthlyContribution", basicAmount: centsToMoney(basicContributionCents), supplementaryAmount: centsToMoney(supplementaryContributionCents), note: "实际缴存（含余额更新日后至还款日）" } }),
         tx.providentFundAccountTransaction.create({ data: { accountId: account.id, mortgageMonthlyRepaymentId: monthlyRepayment.id, month: input.month, date: date(dueDate, "还款日期"), type: "monthlyOffset", basicAmount: centsToMoney(basicOffsetCents), supplementaryAmount: centsToMoney(supplementaryOffsetCents), note: "上海月冲实际扣款" } })
       ]));
@@ -312,7 +334,24 @@ export class MortgageService {
         update: { currentBalance: centsToMoney(outstandingCents), monthlyPayment: centsToMoney(totalCents), paymentDay: mortgage.repaymentDay, repaymentSchedule: "monthly", remainingPeriods, status, confirmedAt: new Date() }
       });
       const principalTotalCents = partRepayments.reduce((total, item) => total + item.principalCents, 0);
-      await tx.liabilityRepayment.create({ data: { familyId: FAMILY_ID, liabilityId: mortgage.liabilityId, date: date(dueDate, "还款日期"), amount: centsToMoney(principalTotalCents), note: optionalText(input.note) ?? `房贷 ${input.month} 实际归还本金`, appliedToLive: true } });
+      const repayment = await tx.liabilityRepayment.create({ data: { familyId: FAMILY_ID, liabilityId: mortgage.liabilityId, date: date(dueDate, "还款日期"), amount: centsToMoney(principalTotalCents), note: optionalText(input.note) ?? `房贷 ${input.month} 实际归还本金`, appliedToLive: true } });
+      const reversalData: RepaymentBefore = {
+        repaymentId: repayment.id, balance: money(mortgage.liability.currentBalance),
+        status: mortgage.liability.status, periods: mortgage.liability.remainingPeriods,
+        snapshot: previous && {
+          currentBalance: money(previous.currentBalance), monthlyPayment: previous.monthlyPayment?.toString() ?? null,
+          paymentDay: previous.paymentDay, remainingPeriods: previous.remainingPeriods, status: previous.status,
+          repaymentSchedule: previous.repaymentSchedule, confirmedAt: previous.confirmedAt.toISOString()
+        },
+        funds: accountUpdates.map(({ account, basicBalanceCents, supplementaryBalanceCents }) => ({
+          id: account.id, date: account.balanceUpdatedOn.toISOString(), basic: money(account.basicBalance),
+          supplementary: money(account.supplementaryBalance), afterBasic: centsToMoney(basicBalanceCents),
+          afterSupplementary: centsToMoney(supplementaryBalanceCents)
+        }))
+      };
+      await tx.mortgageMonthlyRepayment.update({ where: { id: monthlyRepayment.id }, data: { reversalData: { ...reversalData } } });
+      await tx.monthlyReview.updateMany({ where: { familyId: FAMILY_ID, month: input.month },
+        data: { reviewCompletedAt: null, revision: { increment: 1 } } });
       if (bankAccount) await tx.financeTransaction.create({ data: { familyId: FAMILY_ID, accountId: bankAccount.id, date: date(dueDate, "还款日期"), kind: "transfer", categoryName: "房贷还款", memberName: mortgage.liability.ownerName, amount: centsToMoney(selfFundCents), note: optionalText(input.note) ?? `${mortgage.name} ${input.month} 银行卡补款`, source: "manual", sourceRecordKey: `mortgage:${monthlyRepayment.id}:bank`, confirmedAt: new Date() } });
       return {
         id: monthlyRepayment.id, mortgageId, mortgageName: mortgage.name, month: input.month, dueDate, status: "confirmed",
@@ -323,9 +362,9 @@ export class MortgageService {
     });
   }
 
-  async planning(startMonth: string): Promise<MortgagePlanningData> {
+  async planning(startMonth: string, knownMortgages?: MortgageRecord[]): Promise<MortgagePlanningData> {
     assertMonth(startMonth);
-    const [mortgages, accounts] = await Promise.all([this.listMortgages(), this.listProvidentFundAccounts()]);
+    const [mortgages, accounts] = await Promise.all([knownMortgages ?? this.listMortgages(), this.listProvidentFundAccounts()]);
     const confirmedForStartMonth = await this.prisma.mortgageMonthlyRepayment.findMany({
       where: { month: startMonth, mortgage: { familyId: FAMILY_ID, deletedAt: null } },
       select: { mortgageId: true }
@@ -339,7 +378,8 @@ export class MortgageService {
       balanceUpdatedOn: account.balanceUpdatedOn
     }]));
     const mortgageSchedules = mortgages.map((mortgage) => {
-      const firstMonth = confirmedMortgageIds.has(mortgage.id) ? addMonth(startMonth, 1) : startMonth;
+      const earliest = mortgage.loanParts.map(part => part.firstRepaymentDate.slice(0, 7)).sort()[0] ?? startMonth;
+      const firstMonth = confirmedMortgageIds.has(mortgage.id) ? addMonth(startMonth, 1) : earliest > startMonth ? earliest : startMonth;
       const firstDueDate = dueDateForMonth(firstMonth, mortgage.repaymentDay);
       const partSchedules = mortgage.loanParts.map((part) => ({
         part,
@@ -458,14 +498,14 @@ export class MortgageService {
               outstandingPrincipal: numberMoney(part.outstandingPrincipal ?? part.initialPrincipal, "剩余本金"),
               rateType: part.rateType,
               occupancyType: part.occupancyType,
-              lprSpread: part.lprSpread === undefined ? undefined : numberMoney(part.lprSpread, "LPR 加点"),
+              lprSpread: part.lprSpread === undefined ? undefined : signedRateInput(part.lprSpread),
               repricingCycleMonths: part.repricingCycleMonths,
               repricingDate: optionalDate(part.repricingDate),
               repaymentMethod: part.repaymentMethod,
               firstRepaymentDate: date(part.firstRepaymentDate, "首期还款日"),
               totalPeriods: part.totalPeriods,
               remainingPeriods: part.remainingPeriods ?? part.totalPeriods,
-              rateVersions: { create: { annualRate: numberMoney(part.annualRate, "年利率"), effectiveDate: date(part.firstRepaymentDate, "利率生效日"), source: "contract" } }
+              rateVersions: { create: { annualRate: rateInput(part.annualRate, "年利率"), effectiveDate: date(part.firstRepaymentDate, "利率生效日"), source: "contract" } }
             }))
           },
           providentFundParticipants: {
@@ -489,7 +529,7 @@ export class MortgageService {
   async saveProvidentFundAccount(input: ProvidentFundAccountInput): Promise<ProvidentFundAccount> {
     await this.financeRepository.ensureBaseData();
     const member = await this.prisma.familyMember.findFirst({ where: { id: input.memberId, familyId: FAMILY_ID } });
-    if (!member) throw new BadRequestException("公积金成员不存在");
+    if (!member || member.archivedAt) throw new BadRequestException("公积金成员不存在");
     const account = await this.prisma.providentFundAccount.upsert({
       where: { familyId_memberId: { familyId: FAMILY_ID, memberId: input.memberId } },
       create: providentFundData(input, member.id),
@@ -667,10 +707,11 @@ function mapMortgage(row: Prisma.MortgageGetPayload<{ include: typeof mortgageIn
 }
 
 function mapPart(row: Prisma.MortgageLoanPartGetPayload<{ include: typeof mortgageLoanPartInclude }>): MortgageLoanPart {
-  return { id: row.id, kind: row.kind, name: row.name, initialPrincipal: money(row.initialPrincipal), outstandingPrincipal: money(row.outstandingPrincipal), rateType: row.rateType, occupancyType: row.occupancyType === "first" || row.occupancyType === "second" ? row.occupancyType : undefined, lprSpread: row.lprSpread == null ? undefined : money(row.lprSpread), repricingCycleMonths: row.repricingCycleMonths ?? undefined, repricingDate: row.repricingDate ? day(row.repricingDate) : undefined, repaymentMethod: row.repaymentMethod, firstRepaymentDate: day(row.firstRepaymentDate), totalPeriods: row.totalPeriods, remainingPeriods: row.remainingPeriods, rateVersions: row.rateVersions.map((rate) => ({ id: rate.id, annualRate: money(rate.annualRate), effectiveDate: day(rate.effectiveDate), source: rate.source, lprValue: rate.lprValue == null ? undefined : money(rate.lprValue), lprPublishedMonth: rate.lprPublishedMonth ?? undefined, policyVersion: rate.policyVersion ?? undefined, evidenceNote: rate.evidenceNote ?? undefined })), actualRepayments: row.actualRepayments.map((repayment) => ({ id: repayment.id, sequence: repayment.sequence, dueDate: day(repayment.dueDate), principal: money(repayment.principal), interest: money(repayment.interest), source: repayment.source, note: repayment.note ?? undefined })) };
+  return { id: row.id, kind: row.kind, name: row.name, initialPrincipal: money(row.initialPrincipal), outstandingPrincipal: money(row.outstandingPrincipal), rateType: row.rateType, occupancyType: row.occupancyType === "first" || row.occupancyType === "second" ? row.occupancyType : undefined, lprSpread: row.lprSpread == null ? undefined : Number(row.lprSpread).toFixed(4), repricingCycleMonths: row.repricingCycleMonths ?? undefined, repricingDate: row.repricingDate ? day(row.repricingDate) : undefined, repaymentMethod: row.repaymentMethod, firstRepaymentDate: day(row.firstRepaymentDate), totalPeriods: row.totalPeriods, remainingPeriods: row.remainingPeriods, rateVersions: row.rateVersions.map((rate) => ({ id: rate.id, annualRate: Number(rate.annualRate).toFixed(4), effectiveDate: day(rate.effectiveDate), source: rate.source, lprValue: rate.lprValue == null ? undefined : Number(rate.lprValue).toFixed(4), lprPublishedMonth: rate.lprPublishedMonth ?? undefined, policyVersion: rate.policyVersion ?? undefined, evidenceNote: rate.evidenceNote ?? undefined })), actualRepayments: row.actualRepayments.map((repayment) => ({ id: repayment.id, sequence: repayment.sequence, dueDate: day(repayment.dueDate), principal: money(repayment.principal), interest: money(repayment.interest), source: repayment.source, note: repayment.note ?? undefined })) };
 }
 
 function mapMonthlyRepayment(row: {
+  reversalData?: Prisma.JsonValue;
   id: string;
   mortgageId: string;
   month: string;
@@ -697,7 +738,7 @@ function mapMonthlyRepayment(row: {
     transactions.set(transaction.account.id, previous);
   }
   return {
-    id: row.id, mortgageId: row.mortgageId, mortgageName: row.mortgage.name, month: row.month, dueDate: day(row.dueDate), status: "confirmed",
+    reversible: Boolean(row.reversalData), id: row.id, mortgageId: row.mortgageId, mortgageName: row.mortgage.name, month: row.month, dueDate: day(row.dueDate), status: "confirmed",
     totalAmount: money(row.totalAmount), providentFundOffset: money(row.providentFundOffset), selfFundAmount: money(row.selfFundAmount), note: row.note ?? undefined, confirmedAt: row.confirmedAt.toISOString(),
     parts: row.loanPartRepayments.map((item) => ({ loanPartId: item.loanPartId, loanPartName: item.loanPart.name, sequence: item.sequence, principal: money(item.principal), interest: money(item.interest), amount: toMoney(Number(item.principal) + Number(item.interest)) })),
     providentFundTransactions: [...transactions.values()].map((item) => ({ ...item, basicContribution: toMoney(item.basicContribution), supplementaryContribution: toMoney(item.supplementaryContribution), basicOffset: toMoney(item.basicOffset), supplementaryOffset: toMoney(item.supplementaryOffset) }))
@@ -827,6 +868,10 @@ function centsToMoney(value: number): string { return (value / 100).toFixed(2); 
 function moneyInputToCents(value: string, label: string): number { if (!/^(0|[1-9]\d*)(\.\d{1,2})?$/.test(String(value).trim())) throw new BadRequestException(`${label}格式不正确，最多保留两位小数`); return moneyToCents(value); }
 function numberMoney(value: string, label: string): number { return moneyInputToCents(value, label) / 100; }
 function positiveMoney(value: string, label: string): number { const result = numberMoney(value, label); if (result <= 0) throw new BadRequestException(`${label}必须大于 0`); return result; }
+function signedRateInput(value: string): string {
+  const magnitude = rateInput(String(value).replace(/^-/, ""), "LPR 加点");
+  return String(value).startsWith("-") ? "-" + magnitude : magnitude;
+}
 function rateInput(value: string, label: string): string { if (!/^(0|[1-9]\d*)(\.\d{1,4})?$/.test(String(value).trim())) throw new BadRequestException(`${label}格式不正确，最多保留四位小数`); const result = Number(value); if (result < 0 || result > 100) throw new BadRequestException(`${label}应在 0% 至 100% 之间`); return result.toFixed(4); }
 function date(value: string, label: string): Date { if (!isValidBusinessDate(value)) throw new BadRequestException(`${label}格式不正确`); return new Date(`${value}T00:00:00.000Z`); }
 function optionalDate(value: string | undefined): Date | undefined { return value ? date(value, "日期") : undefined; }

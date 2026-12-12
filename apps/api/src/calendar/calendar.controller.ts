@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from "@nestjs/common";
+import type { AuthenticatedUser } from "../auth/auth.types";
+import { Req, Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from "@nestjs/common";
 import type {
   CalendarData,
   CalendarEvent,
@@ -40,12 +41,21 @@ export class CalendarController {
     return this.calendarService.deleteEvent(id);
   }
 
+  @Get("today")
+  today(@Req() { user }: { user: AuthenticatedUser }) {
+    const scope = user.scopes && !user.scopes.includes("health") ? [] : user.role === "OWNER" ? undefined : [user.memberId];
+    return this.calendarService.today(scope, !user.scopes || user.scopes.includes("finance"));
+  }
+
   @Get()
   getCalendar(
     @Query("view") view: CalendarView,
+    @Req() request: { user: AuthenticatedUser },
     @Query("period") period: string,
     @Query("memberId") memberId?: string
   ): Promise<CalendarData> {
-    return this.calendarService.getCalendar(view, period, memberId);
+    const { user } = request;
+    const healthScope = user.scopes && !user.scopes.includes("health") ? [] : user.role === "OWNER" ? undefined : [user.memberId];
+    return this.calendarService.getCalendar(view, period, memberId, healthScope, !user.scopes || user.scopes.includes("finance"));
   }
 }

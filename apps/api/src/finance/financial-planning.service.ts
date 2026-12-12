@@ -1,3 +1,5 @@
+import { currentFinanceMonth } from "./finance-values";
+import { buildLiabilityObligations, buildMortgageCashflowObligations, isIncompleteMonthlyLiability, monthlyOccurrences } from "./obligations";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type {
   FinancialSafetyData,
@@ -13,8 +15,9 @@ import type {
   SafetyObligation
 } from "@family-finance/shared";
 import {
+  calculateMonthlyCashflow,
   calculateEmergencyCoverageMonths,
-  calculateSafeToSpend,
+  projectCash,
   normalizeMoney
 } from "@family-finance/shared";
 import type {
@@ -29,7 +32,7 @@ import { MortgageService } from "./mortgage.service";
 
 const DEFAULT_FAMILY_ID = "default-family";
 const DEFAULT_FAMILY_NAME = "我的家庭";
-const MONTH_PATTERN = /^\d{4}-\d{2}$/;
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const EMPTY_MORTGAGE_CASHFLOWS = {
   mortgageCashflowObligations: async () => []
 } satisfies Pick<MortgageService, "mortgageCashflowObligations">;
@@ -42,11 +45,12 @@ export class FinancialPlanningService {
     @Inject(MortgageService) private readonly mortgageService: Pick<MortgageService, "mortgageCashflowObligations"> = EMPTY_MORTGAGE_CASHFLOWS
   ) {}
 
+  async onModuleInit() { await this.ensurePlanningData(); }
+
   async getFinancialSafety(month: string): Promise<FinancialSafetyData> {
     assertMonth(month);
-    await this.ensurePlanningData();
     const referenceDate = safetyReferenceDate(month);
-    const horizonEnd = addUtcDays(referenceDate, 30);
+    const horizonEnd = addUtcDays(referenceDate, 29);
     const [settings, recurringRows, accounts, liabilities, essentialTransactions, mortgageCashflows] = await Promise.all([
       this.prisma.financialSafetySettings.findUniqueOrThrow({ where: { familyId: DEFAULT_FAMILY_ID } }),
       this.prisma.recurringCashflow.findMany({
@@ -61,11 +65,12 @@ export class FinancialPlanningService {
     ]);
 
     const recurringCashflows = recurringRows.map(mapRecurringCashflow);
+    const pendingMortgages = mortgageCashflows.filter((row) => row.status !== "confirmed");
     const managedMortgageLiabilityIds = new Set(mortgageCashflows.map((cashflow) => cashflow.liabilityId));
     const upcomingObligations = [
       ...buildRecurringObligations(recurringCashflows, referenceDate, horizonEnd),
       ...buildLiabilityObligations(liabilities.filter((liability) => !managedMortgageLiabilityIds.has(liability.id)), referenceDate, horizonEnd),
-      ...buildMortgageCashflowObligations(mortgageCashflows)
+      ...buildMortgageCashflowObligations(pendingMortgages)
     ].sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name));
     const expectedIncome = sumMoney(
       upcomingObligations.filter((item) => item.kind === "income").map((item) => item.amount)
@@ -76,7 +81,7 @@ export class FinancialPlanningService {
     const debtPayments = sumMoney(
       upcomingObligations.filter((item) => item.kind === "debt").map((item) => item.amount)
     );
-    const mortgageProvidentFundOffset = sumMoney(mortgageCashflows.map((item) => item.providentFundOffset));
+    const mortgageProvidentFundOffset = sumMoney(pendingMortgages.map((item) => item.providentFundOffset));
     const selectedLiquidAccountIds = new Set(settings.liquidAccountIds);
     const liquidAccounts = settings.liquidAccountIds.length > 0
       ? accounts.filter((account) => selectedLiquidAccountIds.has(account.id))
@@ -84,22 +89,25 @@ export class FinancialPlanningService {
     const liquidAmount = sumMoney(liquidAccounts.map((account) => account.currentValue));
     const emergencyReserve = money(settings.emergencyReserve);
     const plannedSavings = money(settings.plannedMonthlySavings);
-    const safeResult = calculateSafeToSpend({
-      liquidAmount,
-      expectedIncome,
-      requiredExpenses,
-      debtPayments,
-      plannedSavings,
-      emergencyReserve
-    });
+    const safeResult = projectCash({ liquidAmount, plannedSavings, emergencyReserve }, formatDate(referenceDate), upcomingObligations);
+    const balances = liquidAccounts.map((account) => ({
+      name: account.name, amount: account.currentValue, asOf: account.balanceAsOf, recordedAt: account.balanceRecordedAt,
+      source: account.snapshotStatus === "missing" ? "missing" as const :
+        account.snapshotStatus === "available" ? "snapshot" as const : "live" as const
+    }));
     const confidenceIssues = buildConfidenceIssues({
       month,
-      liquidAccounts,
+      liquidAccounts: liquidAccounts.map((account) => ({ updatedAt: account.balanceRecordedAt })),
       liquidAccountsExplicitlySelected: settings.liquidAccountIds.length > 0,
       recurringCount: recurringCashflows.filter((item) => item.isActive).length,
       liabilities
     });
-    const confidence: SafetyConfidence = liquidAccounts.length === 0
+    const uncertain = balances.some((item) => !item.recordedAt || item.source === "missing")
+      || (settings.liquidAccountIds.length > 0 && settings.liquidAccountIds.length !== liquidAccounts.length);
+    if (month !== currentFinanceMonth()) confidenceIssues.push("历史和预选月份按现有计划估算，请以当月实际记录为准");
+    if (uncertain) confidenceIssues.push("余额日期或当月快照缺失，请核对流动账户");
+    if (liabilities.some((item) => item.snapshotStatus === "missing")) confidenceIssues.push("部分历史负债缺少当月记录");
+    const confidence: SafetyConfidence = liquidAccounts.length === 0 || uncertain || liabilities.some(item => item.snapshotStatus === "missing")
       ? "insufficient"
       : confidenceIssues.length === 0
         ? "reliable"
@@ -128,6 +136,7 @@ export class FinancialPlanningService {
         plannedSavings,
         emergencyReserve,
         ...safeResult,
+        balances,
         ...(emergencyCoverageMonths === undefined ? {} : { emergencyCoverageMonths }),
         confidence,
         confidenceIssues,
@@ -203,25 +212,32 @@ export class FinancialPlanningService {
 
   async getMonthlyReviewDetail(month: string): Promise<MonthlyReviewDetail> {
     assertMonth(month);
-    await this.ensurePlanningData();
     const previous = shiftMonth(month, -1);
-    const [review, status, currentSummary, previousSummary, currentTransactions, previousTransactions, staleAccounts, liabilities] =
+    const [review, positions, currentTransactions, previousTransactions, staleAccounts, liabilities] =
       await Promise.all([
-        this.ensureMonthlyReview(month),
-        this.financeService.getMonthlyReview(month),
-        this.financeService.getDashboardSummary(month),
-        this.financeService.getDashboardSummary(previous),
+        this.prisma.monthlyReview.findUnique({
+          where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } },
+          include: { actions: { orderBy: { createdAt: "asc" } } }
+        }),
+        this.financeService.getPositionComparison(month, previous),
         this.financeService.listTransactions({ month }),
         this.financeService.listTransactions({ month: previous }),
         this.prisma.account.count({
           where: {
             familyId: DEFAULT_FAMILY_ID,
             deletedAt: null,
-            updatedAt: { lt: addUtcDays(new Date(), -30) }
+            OR: [{ balanceRecordedAt: null }, { balanceRecordedAt: { lt: addUtcDays(new Date(), -30) } }]
           }
         }),
         this.financeService.listLiabilitiesForMonth(month)
       ]);
+    const [prior, current] = positions;
+    const status = current!.review!;
+    const positionChanges = current?.netAssets !== undefined && prior?.netAssets !== undefined ? [
+      changeRow("assets", "总资产", current.totalAssets!, prior.totalAssets!, "balance"),
+      changeRow("debts", "负债余额", current.totalLiabilities!, prior.totalLiabilities!, "expense"),
+      changeRow("net", "净资产", current.netAssets, prior.netAssets, "balance")
+    ] : [];
     const pendingImportedTransactions = (kind: "income" | "expense") => currentTransactions.filter(
       (item) => item.kind === kind && item.source && item.source !== "manual" && !item.confirmedAt
     ).length;
@@ -279,22 +295,22 @@ export class FinancialPlanningService {
 
     return {
       month,
-      state: review.reviewCompletedAt ? "completed" : requiredComplete ? "ready" : "draft",
+      state: requiredComplete && status.review ? "completed" : requiredComplete ? "ready" : "draft",
       status,
       content: {
-        ...(review.summary ? { summary: review.summary } : {}),
-        ...(review.good ? { good: review.good } : {}),
-        ...(review.improve ? { improve: review.improve } : {}),
-        ...(review.nextFocus ? { nextFocus: review.nextFocus } : {})
+        ...(review?.summary ? { summary: review.summary } : {}),
+        ...(review?.good ? { good: review.good } : {}),
+        ...(review?.improve ? { improve: review.improve } : {}),
+        ...(review?.nextFocus ? { nextFocus: review.nextFocus } : {})
       },
       checks,
-      changes: buildMonthlyChanges(
-        currentSummary,
-        previousSummary,
+      changes: [...positionChanges, ...buildMonthlyChanges(
+        calculateMonthlyCashflow({month, transactions:currentTransactions}),
+        calculateMonthlyCashflow({month:previous, transactions:previousTransactions}),
         currentTransactions,
         previousTransactions
-      ),
-      actions: review.actions.map(mapMonthlyReviewAction)
+      )],
+      actions: review?.actions.map(mapMonthlyReviewAction) ?? []
     };
   }
 
@@ -317,6 +333,7 @@ export class FinancialPlanningService {
     await this.prisma.monthlyReview.update({
       where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } },
       data: {
+        reviewCompletedAt: null, revision: { increment: 1 },
         summary: cleanText(input.summary),
         good: cleanText(input.good),
         improve: cleanText(input.improve),
@@ -337,10 +354,13 @@ export class FinancialPlanningService {
     if (!detail.content.summary?.trim()) {
       throw new BadRequestException("请先填写本月财务总结");
     }
-    await this.prisma.monthlyReview.update({
-      where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } },
+    const result = await this.prisma.monthlyReview.updateMany({
+      where: { familyId: DEFAULT_FAMILY_ID, month, revision: detail.status.revision,
+        incomeConfirmedAt: { not: null }, spendingConfirmedAt: { not: null },
+        assetsConfirmedAt: { not: null }, liabilitiesConfirmedAt: { not: null } },
       data: { reviewCompletedAt: new Date() }
     });
+    if (!result.count) throw new BadRequestException("月度数据已变动，请重新核对");
     return this.getMonthlyReviewDetail(month);
   }
 
@@ -471,6 +491,7 @@ function recurringCashflowData(
     accountId: input.accountId || null,
     categoryId: input.categoryId || null,
     expenseNature: input.kind === "expense" ? expenseNature ?? null : null,
+    includedThroughMonth: cleanText(input.includedThroughMonth),
     startMonth: cleanText(input.startMonth),
     endMonth: cleanText(input.endMonth),
     isActive: input.isActive ?? true
@@ -497,6 +518,7 @@ function mapRecurringCashflow(row: {
   accountId: string | null;
   categoryId: string | null;
   expenseNature: "fixed" | "necessary" | "flexible" | "goal" | null;
+  includedThroughMonth: string | null;
   startMonth: string | null;
   endMonth: string | null;
   isActive: boolean;
@@ -513,6 +535,7 @@ function mapRecurringCashflow(row: {
     ...(row.categoryId ? { categoryId: row.categoryId } : {}),
     ...(row.category?.name ? { categoryName: row.category.name } : {}),
     ...(row.expenseNature ? { expenseNature: row.expenseNature } : {}),
+    ...(row.includedThroughMonth ? { includedThroughMonth: row.includedThroughMonth } : {}),
     ...(row.startMonth ? { startMonth: row.startMonth } : {}),
     ...(row.endMonth ? { endMonth: row.endMonth } : {}),
     isActive: row.isActive
@@ -549,6 +572,7 @@ function buildRecurringObligations(
     if (!item.isActive) continue;
     for (const date of monthlyOccurrences(item.dayOfMonth, start, end)) {
       const month = formatDate(date).slice(0, 7);
+      if (item.includedThroughMonth && month <= item.includedThroughMonth) continue;
       if (item.startMonth && month < item.startMonth) continue;
       if (item.endMonth && month > item.endMonth) continue;
       result.push({
@@ -562,49 +586,6 @@ function buildRecurringObligations(
     }
   }
   return result;
-}
-
-function buildLiabilityObligations(
-  liabilities: Array<{
-    id: string;
-    name: string;
-    ownerName: string;
-    monthlyPayment?: string;
-    paymentDay?: number;
-    repaymentSchedule?: string;
-    status: string;
-  }>,
-  start: Date,
-  end: Date
-): SafetyObligation[] {
-  return liabilities.flatMap((item) => {
-    if (item.repaymentSchedule === "flexible" || isIncompleteMonthlyLiability(item)) return [];
-    if (!item.monthlyPayment || !item.paymentDay) return [];
-    return monthlyOccurrences(item.paymentDay, start, end).map((date) => ({
-      id: `liability:${item.id}:${formatDate(date)}`,
-      name: item.name,
-      date: formatDate(date),
-      kind: "debt" as const,
-      amount: item.monthlyPayment!,
-      memberName: item.ownerName
-    }));
-  });
-}
-
-function buildMortgageCashflowObligations(cashflows: MortgageCashflow[]): SafetyObligation[] {
-  return cashflows.map((cashflow) => {
-    const offset = Number(cashflow.providentFundOffset);
-    const suffix = offset > 0
-      ? `（公积金月冲 ${cashflow.providentFundOffset}）`
-      : "（银行卡全额支付）";
-    return {
-      id: `mortgage:${cashflow.mortgageId}:${cashflow.dueDate}`,
-      name: `${cashflow.mortgageName}${suffix}`,
-      date: cashflow.dueDate,
-      kind: "debt" as const,
-      amount: cashflow.selfFundAmount
-    };
-  });
 }
 
 function buildMonthlyChanges(
@@ -690,7 +671,7 @@ function buildConfidenceIssues(input: {
     if (!item.updatedAt) return true;
     return Date.now() - new Date(item.updatedAt).valueOf() > 30 * 24 * 60 * 60 * 1000;
   }).length;
-  if (stale > 0 && input.month === formatDate(new Date()).slice(0, 7)) {
+  if (stale > 0 && input.month === currentFinanceMonth()) {
     issues.push(`${stale} 个流动资金账户超过30天未更新`);
   }
   if (input.recurringCount === 0) issues.push("尚未配置周期性收入和支出");
@@ -699,17 +680,6 @@ function buildConfidenceIssues(input: {
     issues.push(`${incompleteLiabilities} 笔负债缺少月供或还款日`);
   }
   return issues;
-}
-
-function isIncompleteMonthlyLiability(item: {
-  status: string;
-  repaymentSchedule?: string;
-  monthlyPayment?: string;
-  paymentDay?: number;
-}): boolean {
-  return item.status === "active"
-    && (item.repaymentSchedule ?? "monthly") === "monthly"
-    && (Number(item.monthlyPayment ?? 0) <= 0 || !item.paymentDay);
 }
 
 function validateRecurringCashflow(input: RecurringCashflowInput) {
@@ -722,6 +692,9 @@ function validateRecurringCashflow(input: RecurringCashflowInput) {
   }
   if (!Number.isInteger(input.dayOfMonth) || input.dayOfMonth < 1 || input.dayOfMonth > 31) {
     throw new BadRequestException("每月日期必须在1至31日之间");
+  }
+  if (input.includedThroughMonth && (!MONTH_PATTERN.test(input.includedThroughMonth) || input.includedThroughMonth > currentFinanceMonth())) {
+    throw new BadRequestException("已计入余额的月份不能晚于本月");
   }
   if (input.startMonth && !MONTH_PATTERN.test(input.startMonth)) throw new BadRequestException("开始月份格式无效");
   if (input.endMonth && !MONTH_PATTERN.test(input.endMonth)) throw new BadRequestException("结束月份格式无效");
@@ -738,24 +711,11 @@ function validateAction(input: MonthlyReviewActionInput) {
 }
 
 function safetyReferenceDate(month: string): Date {
-  const currentMonth = formatDate(new Date()).slice(0, 7);
-  if (month === currentMonth) return startOfUtcDay(new Date());
-  if (month < currentMonth) return addUtcDays(monthStart(shiftMonth(month, 1)), -1);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const currentMonth = today.slice(0, 7);
+  if (month === currentMonth) return new Date(today + "T00:00:00Z");
+  if (month < currentMonth) return monthStart(shiftMonth(month, 1));
   return monthStart(month);
-}
-
-function monthlyOccurrences(dayOfMonth: number, start: Date, end: Date): Date[] {
-  const result: Date[] = [];
-  let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
-  while (cursor <= end) {
-    const year = cursor.getUTCFullYear();
-    const month = cursor.getUTCMonth();
-    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-    const date = new Date(Date.UTC(year, month, Math.min(dayOfMonth, lastDay)));
-    if (date >= start && date <= end) result.push(date);
-    cursor = new Date(Date.UTC(year, month + 1, 1));
-  }
-  return result;
 }
 
 function averageMonthlyExpense(
@@ -800,11 +760,7 @@ function shiftMonth(month: string, offset: number): string {
 }
 
 function addUtcDays(date: Date, days: number): Date {
-  return new Date(date.valueOf() + days * 24 * 60 * 60 * 1000);
-}
-
-function startOfUtcDay(date: Date): Date {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  return new Date(date.valueOf() + days * 86_400_000);
 }
 
 function formatDate(date: Date): string {

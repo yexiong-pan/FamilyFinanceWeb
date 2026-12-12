@@ -6,8 +6,8 @@ body,
 }
 
 body {
-  color: #2c2c2c;
-  background: #f7f8fa;
+  color: #222;
+  background: #fff;
 }
 
 .auth-page,
@@ -96,7 +96,7 @@ body {
 }
 
 .app-sider .ant-layout-sider-trigger {
-  color: #2c2c2c;
+  color: #222;
   background: #fff;
   border-top: 1px solid #e5e7eb;
 }
@@ -128,7 +128,7 @@ body {
   line-height: normal;
   border-bottom: 1px solid #e5e7eb;
   background: #fff !important;
-  box-shadow: 0 2px 8px rgba(44, 44, 44, 0.06);
+
 }
 
 .page-title {
@@ -145,32 +145,6 @@ body {
 .app-header > .ant-space {
   flex: 0 0 auto;
   line-height: normal;
-}
-
-.app-header > .header-actions {
-  margin-left: 0;
-}
-
-.header-today-actions {
-  display: flex;
-  flex: 1 1 auto;
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.app-header .today-todo-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding-inline: 10px;
-  border: 2px solid #2c2c2c;
-  border-radius: 17px;
-  background: #fff;
-  box-shadow: 2px 2px 0 #2c2c2c;
-}
-
-.app-header .today-todo-trigger.has-items {
-  background: #f6ffed;
 }
 
 .today-todo-count,
@@ -191,8 +165,8 @@ body {
 
 .today-todo-trigger.has-items .today-todo-count,
 .today-todo-summary-count.has-items {
-  color: #173b08;
-  background: #b7eb8f;
+  color: #a81d3d;
+  background: #ffe8ed;
 }
 
 .today-todo-popover {
@@ -239,7 +213,7 @@ body {
   height: 32px;
   border-radius: 10px;
   color: #2f6f18;
-  background: #f6ffed;
+  background: #f7f7f7;
 }
 
 .today-todo-item-icon.is-liability {
@@ -297,9 +271,9 @@ body {
 
 .user-menu-trigger .ant-avatar {
   flex: 0 0 auto;
-  color: #2c2c2c;
-  background: #f6ffed;
-  border: 2px solid #2c2c2c;
+  color: #222;
+  background: #f7f7f7;
+  border: 1px solid #ddd;
 }
 
 .user-menu-name {
@@ -335,10 +309,9 @@ body {
   height: 34px;
   overflow: hidden;
   box-sizing: border-box;
-  border: 3px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 12px;
   background: #fff;
-  box-shadow: 4px 4px 0 #2c2c2c;
 }
 
 .app-header .month-navigation .ant-picker {
@@ -359,14 +332,6 @@ body {
   box-shadow: none !important;
 }
 
-.app-header .month-nav-button:first-child {
-  border-right: 3px solid #2c2c2c !important;
-}
-
-.app-header .month-nav-button:last-child {
-  border-left: 3px solid #2c2c2c !important;
-}
-
 .app-header .header-refresh-button {
   width: 34px;
   padding-inline: 0;
@@ -374,7 +339,7 @@ body {
 
 .app-header .month-nav-button:hover,
 .app-header .month-nav-button:focus-visible {
-  background: #f6ffed !important;
+  background: #f7f7f7 !important;
 }
 
 .app-header .ant-btn {
@@ -393,19 +358,10 @@ body {
   margin-bottom: 16px;
 }
 
-.safety-overview-card {
-  border-left: 6px solid #52c41a;
-}
-
 .report-data-quality-alert {
   margin: 0;
 }
 
-.report-decision-row > .ant-col {
-  display: flex;
-}
-
-.report-safety-card,
 .report-asset-state-card {
   width: 100%;
   height: 100%;
@@ -426,7 +382,7 @@ body {
 
 .report-asset-state-metric > strong {
   overflow: hidden;
-  color: #2c2c2c;
+  color: #222;
   font-size: 19px;
   line-height: 1.3;
   text-overflow: ellipsis;
@@ -437,28 +393,12 @@ body {
   color: #8c8c8c;
 }
 
-.report-asset-state-metric.is-asset {
-  background: #e8f4ff;
-}
-
-.report-asset-state-metric.is-income {
-  background: #f0fae6;
-}
-
-.report-asset-state-metric.is-expense {
-  background: #fff1f0;
-}
-
-.safety-overview-value {
-  margin: 4px 0 0 !important;
-}
-
 .safety-metric-card {
   height: 100%;
 }
 
 .safety-metric-card.is-safe {
-  border-color: #52c41a;
+  border-color: #ddd;
 }
 
 .safety-metric-card.is-danger {
@@ -482,7 +422,7 @@ body {
   gap: 4px 6px;
   min-width: 120px;
   padding: 10px;
-  border: 1px solid #d9d9d9;
+  border: 1px solid #e3e3e3;
   border-radius: 8px;
   background: #fff;
 }
@@ -492,8 +432,8 @@ body {
 }
 
 .safety-equation-item.is-result {
-  border-color: #52c41a;
-  background: #f6ffed;
+  border-color: #aaa;
+  background: #f7f7f7;
 }
 
 .safety-equation-sign {
@@ -546,18 +486,18 @@ body {
   padding: 8px 10px;
   color: inherit;
   text-align: left;
-  border: 1px solid #d9d9d9;
+  border: 1px solid #e3e3e3;
   border-radius: 8px;
   background: #fff;
   cursor: pointer;
 }
 
 .review-check-item:hover {
-  border-color: #52c41a;
+  border-color: #e51d53;
 }
 
 .review-check-item.is-complete > .anticon {
-  color: #52c41a;
+  color: #147653;
 }
 
 .review-change-grid {
@@ -649,7 +589,7 @@ body {
   color: inherit;
   font: inherit;
   text-align: left;
-  border: 2px solid #d9d9d9;
+  border: 1px solid #e3e3e3;
   border-radius: 8px;
   background: #fff;
 }
@@ -660,8 +600,8 @@ button.expense-nature-summary {
 
 button.expense-nature-summary:hover,
 button.expense-nature-summary:focus-visible {
-  border-color: #52c41a;
-  background: #f6ffed;
+  border-color: #e51d53;
+  background: #f7f7f7;
 }
 
 .expense-nature-summary.is-fixed {
@@ -677,7 +617,7 @@ button.expense-nature-summary:focus-visible {
 }
 
 .expense-nature-summary.is-goal {
-  border-left-color: #52c41a;
+  border-left-color: #e51d53;
 }
 
 .expense-nature-amount {
@@ -765,10 +705,10 @@ button.expense-nature-summary:focus-visible {
   min-height: 232px;
   padding: 30px 34px;
   overflow: hidden;
-  color: #2c2c2c;
-  background: #fffdf8;
-  border: 1px solid #ece4d8;
-  border-left: 5px solid #caa04a;
+  color: #222;
+  background: #fafafa;
+  border: 1px solid #e8e8e8;
+
   border-radius: 20px;
   box-shadow: 0 10px 26px rgba(44, 44, 44, 0.07);
 }
@@ -792,7 +732,7 @@ button.expense-nature-summary:focus-visible {
   column-gap: clamp(16px, 1.6vw, 24px);
   width: fit-content;
   margin-top: 6px;
-  color: #2c2c2c;
+  color: #222;
 }
 
 .mortgage-runway-count {
@@ -837,7 +777,7 @@ button.expense-nature-summary:focus-visible {
 .mortgage-runway-details strong {
   display: block;
   margin-top: 2px;
-  color: #2c2c2c;
+  color: #222;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
@@ -868,15 +808,14 @@ button.expense-nature-summary:focus-visible {
 }
 
 .mortgage-runway-hero.is-safe {
-  background: #f6ffed;
-  border-color: #b7eb8f;
-  border-left-color: #52c41a;
+  background: #f7f7f7;
+  border-color:#e0e0e0;
 }
 
 .mortgage-runway-hero.is-safe .mortgage-runway-eyebrow,
 .mortgage-runway-hero.is-safe .mortgage-runway-summary,
 .mortgage-runway-hero.is-safe .mortgage-runway-action {
-  color: #237804;
+  color: #147653;
 }
 
 .mortgage-runway-hero.is-safe .mortgage-runway-action {
@@ -1019,42 +958,9 @@ button.expense-nature-summary:focus-visible {
 }
 
 .metric-card .ant-statistic-content {
-  color: #2c2c2c;
+  color: #222;
   font-weight: 650;
   white-space: nowrap;
-}
-
-.metric-card--asset {
-  background: #f3f8ff;
-}
-
-.metric-card--asset .ant-statistic-title {
-  color: #0c447c;
-}
-
-.metric-card--asset .ant-statistic-content {
-  color: #042c53;
-}
-
-.metric-card--income {
-  background: #f2f8f3;
-}
-
-.metric-card--income .ant-statistic-title,
-.metric-card--income .ant-statistic-content {
-  color: #27500a;
-}
-
-.metric-card--expense {
-  background: #fff5f3;
-}
-
-.metric-card--expense .ant-statistic-title {
-  color: #791f1f;
-}
-
-.metric-card--expense .ant-statistic-content {
-  color: #a32d2d;
 }
 
 .metric-with-members {
@@ -1088,7 +994,7 @@ button.expense-nature-summary:focus-visible {
   justify-content: space-between;
   gap: 8px;
   padding: 5px 10px;
-  border: 2px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.55);
   font-size: 13px;
@@ -1170,28 +1076,6 @@ button.expense-nature-summary:focus-visible {
   box-shadow: none !important;
 }
 
-.mobile-floating-navigation {
-  display: none;
-}
-
-.quick-record-floating-group {
-  z-index: 1002;
-  inset-inline-end: 24px;
-  bottom: 24px;
-}
-
-.quick-record-floating-group .ant-float-btn {
-  border: 3px solid #2c2c2c;
-  box-shadow: 3px 3px 0 #2c2c2c;
-}
-
-.quick-record-floating-group .ant-float-btn-group-trigger {
-  width: 52px;
-  min-height: 52px;
-  height: 52px;
-  box-shadow: 4px 4px 0 #2c2c2c;
-}
-
 .quick-record-more-actions {
   display: grid;
   gap: 10px;
@@ -1238,7 +1122,7 @@ button.expense-nature-summary:focus-visible {
 .strength-summary-item,
 .strength-movement-editor,
 .strength-goal-row {
-  border: 2px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 8px;
   background: #fff;
 }
@@ -1258,7 +1142,7 @@ button.expense-nature-summary:focus-visible {
 .strength-movement-section {
   margin-bottom: 16px;
   padding-top: 14px;
-  border-top: 2px solid #2c2c2c;
+  border-top: 1px solid #ddd;
 }
 
 .strength-movement-list {
@@ -1308,7 +1192,7 @@ button.expense-nature-summary:focus-visible {
 .calendar-strength-fields {
   margin-bottom: 16px;
   padding: 12px;
-  border: 2px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 8px;
   background: #fff;
 }
@@ -1333,7 +1217,7 @@ button.expense-nature-summary:focus-visible {
 .health-hba1c-summary {
   margin-bottom: 12px;
   padding-bottom: 12px;
-  border-bottom: 2px solid #2c2c2c;
+  border-bottom: 1px solid #ddd;
 }
 
 .health-full-width {
@@ -1346,7 +1230,7 @@ button.expense-nature-summary:focus-visible {
 }
 
 .medication-task-icon {
-  color: #237804;
+  color: #147653;
   font-size: 22px;
 }
 
@@ -1385,19 +1269,6 @@ button.expense-nature-summary:focus-visible {
   font-weight: 650;
 }
 
-.monthly-cashflow-card {
-  height: 100%;
-}
-
-.monthly-cashflow-card .ant-statistic-content {
-  font-weight: 650;
-}
-
-.monthly-cashflow-meta {
-  display: block;
-  margin-top: 8px;
-}
-
 .monthly-member-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -1409,7 +1280,7 @@ button.expense-nature-summary:focus-visible {
   gap: 10px;
   min-width: 0;
   padding: 12px;
-  border: 2px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.72);
 }
@@ -1451,14 +1322,14 @@ button.expense-nature-summary:focus-visible {
 }
 
 .liability-bullet-percent {
-  color: #237804;
+  color: #147653;
 }
 
 .liability-bullet-track {
   position: relative;
   height: 24px;
   overflow: hidden;
-  border: 2px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 4px;
 }
 
@@ -1485,20 +1356,20 @@ button.expense-nature-summary:focus-visible {
 .liability-bullet-range.is-high {
   left: 80%;
   width: 20%;
-  background: #f6ffed;
+  background: #f7f7f7;
 }
 
 .liability-bullet-measure {
   left: 0;
   z-index: 1;
-  background: #52c41a;
+  background: #e51d53;
 }
 
 .liability-bullet-target {
   right: 3px;
   z-index: 2;
   width: 3px;
-  background: #2c2c2c;
+  background: #222;
 }
 
 .liability-progress-pending {
@@ -1580,10 +1451,9 @@ button.expense-nature-summary:focus-visible {
   min-width: 190px;
   padding: 12px;
   transform: translateX(-50%);
-  border: 2px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 8px;
   background: #ffffff;
-  box-shadow: 3px 3px 0 #2c2c2c;
   pointer-events: none;
 }
 
@@ -1616,15 +1486,14 @@ button.expense-nature-summary:focus-visible {
   color: inherit;
   text-align: left;
   background: #fff;
-  border: 2px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 8px;
   cursor: pointer;
 }
 
 .annual-month-item:hover,
 .annual-month-item:focus-visible {
-  background: #f6ffed;
-  box-shadow: 2px 2px 0 #2c2c2c;
+  background: #f7f7f7;
 }
 
 .annual-month-item .ant-tag {
@@ -1650,7 +1519,7 @@ button.expense-nature-summary:focus-visible {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 14px;
   padding-top: 8px;
-  border-top: 1px solid #d9d9d9;
+  border-top: 1px solid #e3e3e3;
 }
 
 .calendar-content-options .ant-checkbox-wrapper {
@@ -1707,7 +1576,7 @@ button.expense-nature-summary:focus-visible {
 }
 
 .calendar-summary-line > strong.is-income {
-  color: #237804;
+  color: #147653;
 }
 
 .calendar-summary-line > strong.is-expense {
@@ -1803,18 +1672,18 @@ button.expense-nature-summary:focus-visible {
 }
 
 .calendar-summary-metric > strong {
-  color: #2c2c2c;
+  color: #222;
   font-size: 16px;
 }
 
 .calendar-summary-metric.is-income {
-  border-color: #b7eb8f;
-  background: #f0fae6;
-  color: #237804;
+  border-color: #ffe8ed;
+  background: #fff0f3;
+  color: #147653;
 }
 
 .calendar-summary-metric.is-income > strong {
-  color: #237804;
+  color: #147653;
 }
 
 .calendar-summary-metric.is-expense {
@@ -1872,7 +1741,7 @@ button.expense-nature-summary:focus-visible {
 }
 
 .calendar-member-summary-item > small.is-inRange {
-  color: #237804;
+  color: #147653;
 }
 
 .calendar-member-summary-item > small.is-low,
@@ -2009,40 +1878,6 @@ button.expense-nature-summary:focus-visible {
   justify-content: space-between;
 }
 
-.calendar-mobile-finance > span.is-income {
-  border-color: #b7eb8f;
-  color: #237804;
-  background: #f0fae6;
-}
-
-.calendar-mobile-finance > span.is-expense {
-  border-color: #ffccc7;
-  color: #b42318;
-  background: #ffecec;
-}
-
-.calendar-mobile-finance > span.is-balance {
-  border-color: #91caff;
-  color: #0958d9;
-  background: #e8f4ff;
-}
-
-.calendar-mobile-supporting > span {
-  background: #f5f5f5;
-}
-
-.calendar-mobile-supporting > span:first-child {
-  border-color: #91caff;
-  color: #0958d9;
-  background: #e8f4ff;
-}
-
-.calendar-mobile-supporting > span:nth-child(2) {
-  border-color: #ffe58f;
-  color: #ad6800;
-  background: #fff8d9;
-}
-
 .calendar-mobile-supporting > span.has-warning {
   border-color: #ffccc7;
   color: #b42318;
@@ -2107,7 +1942,7 @@ button.expense-nature-summary:focus-visible {
 }
 
 .calendar-mobile-glucose-item > small.is-inRange {
-  color: #237804;
+  color: #147653;
 }
 
 .calendar-mobile-glucose-item > strong,
@@ -2138,8 +1973,8 @@ button.expense-nature-summary:focus-visible {
 }
 
 .calendar-weekdays {
-  border-bottom: 3px solid #2c2c2c;
-  background: #f6ffed;
+  border-bottom: 1px solid #ddd;
+  background: #f7f7f7;
 }
 
 .calendar-weekdays span {
@@ -2160,13 +1995,13 @@ button.expense-nature-summary:focus-visible {
   text-align: left;
   background: #fff;
   border: 0;
-  border-right: 1px solid #d9d9d9;
-  border-bottom: 1px solid #d9d9d9;
+  border-right: 1px solid #e3e3e3;
+  border-bottom: 1px solid #e3e3e3;
   cursor: pointer;
 }
 
 .calendar-day.has-content {
-  background: #f0f7ff;
+  background: #fff;
 }
 
 .calendar-day.is-outside-month {
@@ -2187,8 +2022,8 @@ button.expense-nature-summary:focus-visible {
 .calendar-day.is-selected {
   position: relative;
   z-index: 1;
-  background: #f6ffed;
-  box-shadow: inset 0 0 0 3px #52c41a;
+  background: #f7f7f7;
+  box-shadow: inset 0 0 0 3px #e51d53;
 }
 
 .calendar-day.is-today .calendar-day-heading > span {
@@ -2197,7 +2032,7 @@ button.expense-nature-summary:focus-visible {
   height: 26px;
   place-items: center;
   color: #fff;
-  background: #237804;
+  background: #222;
   border-radius: 50%;
 }
 
@@ -2270,7 +2105,7 @@ button.expense-nature-summary:focus-visible {
 
 .calendar-entry-row.is-income,
 .calendar-year-finance .is-income {
-  color: #237804;
+  color: #147653;
 }
 
 .calendar-entry-row.is-expense,
@@ -2351,7 +2186,7 @@ button.expense-nature-summary:focus-visible {
 }
 
 .calendar-entry-summary.tone-positive {
-  color: #237804;
+  color: #147653;
   background: #edfadd;
 }
 
@@ -2386,7 +2221,6 @@ button.expense-nature-summary:focus-visible {
 }
 
 .calendar-year-card.is-current {
-  box-shadow: 5px 5px 0 #52c41a;
 }
 
 .calendar-year-card.has-warning {
@@ -2449,7 +2283,7 @@ button.expense-nature-summary:focus-visible {
 
 .calendar-signal:hover,
 .calendar-signal:focus-visible {
-  color: #237804;
+  color: #147653;
 }
 
 .calendar-signal span {
@@ -2475,7 +2309,7 @@ button.expense-nature-summary:focus-visible {
   display: grid;
   gap: 10px;
   padding-bottom: 14px;
-  border-bottom: 1px solid #d9d9d9;
+  border-bottom: 1px solid #e3e3e3;
 }
 
 .calendar-detail-section:last-child {
@@ -2544,7 +2378,7 @@ button.expense-nature-summary:focus-visible {
   gap: 10px;
   align-items: start;
   padding: 14px 0;
-  border-bottom: 1px solid #d9d9d9;
+  border-bottom: 1px solid #e3e3e3;
 }
 
 .calendar-event-list-item:last-child {
@@ -2579,13 +2413,6 @@ button.expense-nature-summary:focus-visible {
   text-align: right;
 }
 
-body:has(.ant-drawer-open) .mobile-floating-navigation-group,
-body:has(.ant-drawer-open) .quick-record-floating-group {
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-}
-
 @media (max-width: 1100px) {
   .calendar-year-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2603,7 +2430,7 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
   padding: 10px 12px;
   border: 1px solid #b7d9a8;
   border-radius: 8px;
-  background: #f6ffed;
+  background: #f7f7f7;
 }
 
 .mobile-member-totals {
@@ -2662,7 +2489,7 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
 }
 
 .checkup-icon.is-complete {
-  color: #237804;
+  color: #147653;
   background: #f0f8ee;
 }
 
@@ -3008,7 +2835,7 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
 
 .category-drilldown:hover .ant-tag,
 .category-drilldown:focus-visible .ant-tag {
-  box-shadow: 0 0 0 2px #52c41a;
+  box-shadow: 0 0 0 2px #e51d53;
 }
 
 .mobile-record-list {
@@ -3021,7 +2848,7 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
   gap: 10px;
   min-width: 0;
   padding: 12px;
-  border: 2px solid #2c2c2c;
+  border: 1px solid #ddd;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.72);
 }
@@ -3061,46 +2888,17 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
   justify-content: center;
 }
 
-@media (max-width: 768px) {
+.mobile-action-dock { display: none; }
+
+@media (max-width: 767px) {
+  .app-shell {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
   .app-sider {
     display: none;
-  }
-
-  .app-header {
-    flex-wrap: nowrap;
-    gap: 8px;
-    padding: 6px 10px;
-    line-height: normal;
-  }
-
-  .app-header > .ant-space {
-    line-height: normal;
-  }
-
-  .header-today-actions {
-    flex: 0 0 auto;
-    margin-left: auto;
-  }
-
-  .app-header .today-todo-trigger {
-    display: inline-flex;
-    width: 34px;
-    padding-inline: 0;
-  }
-
-  .today-todo-trigger .today-todo-label {
-    display: none;
-  }
-
-  .today-todo-trigger .today-todo-count {
-    position: absolute;
-    top: -5px;
-    right: -7px;
-    min-width: 17px;
-    height: 17px;
-    padding: 0 4px;
-    font-size: 10px;
-    line-height: 17px;
   }
 
   .ant-popover:has(.today-todo-popover) {
@@ -3108,33 +2906,12 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
     left: 8px !important;
   }
 
-  .app-header .page-title {
-    margin: 0 !important;
-    font-size: 18px !important;
-    line-height: 24px !important;
-  }
-
-  .app-header .ant-picker {
-    width: 124px;
-    height: 32px;
-  }
-
-  .app-header--checkup {
-    flex-wrap: wrap;
-    gap: 6px;
-    padding-inline: 8px;
-  }
-
-  .app-header--checkup .ant-picker {
-    width: 112px;
-  }
-
-  .month-navigation {
-    height: 32px;
-  }
-
   .app-content {
-    padding: 8px 10px calc(20px + env(safe-area-inset-bottom));
+    padding: 8px 10px 20px;
+    overflow-y: auto;
+    min-height: 0;
+    scroll-padding-block: 14px;
+    overscroll-behavior-y: contain;
   }
 
   .app-content .ant-card-head {
@@ -3174,62 +2951,9 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
     font-size: 16px;
   }
 
-  .monthly-cashflow-row > .ant-col:nth-child(3) {
-    flex: 0 0 100%;
-    max-width: 100%;
-  }
-
-  .monthly-report-page > .ant-flex:first-child {
-    gap: 8px;
-  }
-
-  .monthly-report-page > .ant-flex:first-child .ant-btn {
-    height: 36px;
-    padding-inline: 12px;
-  }
-
   .report-heading {
     font-size: 26px !important;
     line-height: 32px !important;
-  }
-
-  .monthly-cashflow-card .ant-card-body {
-    padding: 10px;
-  }
-
-  .monthly-cashflow-card .ant-statistic-title,
-  .monthly-cashflow-meta {
-    font-size: 12px;
-  }
-
-  .monthly-cashflow-card .ant-statistic-content {
-    font-size: 18px;
-  }
-
-  .monthly-supporting-row .ant-card-body {
-    padding: 9px 7px;
-  }
-
-  .monthly-supporting-row .ant-statistic-title,
-  .monthly-supporting-row .ant-typography {
-    font-size: 11px;
-  }
-
-  .monthly-supporting-row .ant-statistic-content {
-    font-size: 16px;
-    white-space: normal;
-  }
-
-  .report-decision-row > .ant-col {
-    display: block;
-  }
-
-  .report-safety-card .ant-card-body {
-    padding: 12px;
-  }
-
-  .report-safety-card .ant-btn {
-    margin-bottom: calc(44px + env(safe-area-inset-bottom));
   }
 
   .report-asset-state-card .ant-card-head {
@@ -3419,17 +3143,17 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
   .calendar-day:hover,
   .calendar-day:focus-visible,
   .calendar-day.is-selected {
-    background: #f0fae6;
-    box-shadow: inset 0 0 0 2px #52c41a;
+    background: #fff0f3;
+    box-shadow: inset 0 0 0 2px #e51d53;
   }
 
   .calendar-day.is-today:not(.is-selected) {
-    box-shadow: inset 0 0 0 2px #2c2c2c;
+    box-shadow: inset 0 0 0 2px #222;
   }
 
   .calendar-day-heading {
     min-height: 16px;
-    color: #2c2c2c;
+    color: #222;
     font-size: 12px;
     line-height: 16px;
   }
@@ -3527,7 +3251,7 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
     display: inline;
     width: auto;
     height: auto;
-    color: #2c2c2c;
+    color: #222;
     background: transparent;
     border-radius: 0;
   }
@@ -3713,7 +3437,7 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
 
   .ant-picker-datetime-panel-container .ant-picker-time-panel {
     height: 132px;
-    border-top: 1px solid #d9d9d9;
+    border-top: 1px solid #e3e3e3;
     border-inline-start: 0;
   }
 
@@ -3725,126 +3449,6 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
   .ant-drawer-content-wrapper {
     width: 100% !important;
     max-width: 100%;
-  }
-
-  .app-header .ant-btn {
-    display: none;
-  }
-
-  .app-header .today-todo-trigger {
-    display: inline-flex;
-  }
-
-  .app-header .user-menu-trigger {
-    display: inline-flex;
-  }
-
-  .user-menu-name {
-    display: none;
-  }
-
-  .app-header .month-nav-button {
-    display: inline-flex;
-    flex-basis: 32px;
-    width: 32px;
-    padding-inline: 0;
-  }
-
-  .mobile-floating-navigation {
-    z-index: 1001;
-    display: block;
-    width: 52px;
-    height: 52px;
-  }
-
-  .mobile-floating-navigation-group.ant-float-btn-group {
-    position: static;
-    width: 52px;
-    height: 52px;
-  }
-
-  .mobile-floating-navigation-group .ant-float-btn {
-    width: 44px;
-    min-height: 44px;
-    height: 44px;
-    border: 3px solid #2c2c2c;
-    border-radius: 50%;
-    box-shadow: 3px 3px 0 #2c2c2c;
-  }
-
-  .mobile-floating-navigation-group .ant-float-btn-group-trigger {
-    width: 52px;
-    min-height: 52px;
-    height: 52px;
-    box-shadow: 4px 4px 0 #2c2c2c;
-  }
-
-  .mobile-floating-navigation-group .ant-float-btn-body {
-    border-radius: 50%;
-  }
-
-  .mobile-floating-navigation-group .ant-float-btn-icon {
-    width: auto;
-    font-size: 18px;
-  }
-
-  .mobile-floating-navigation-group .ant-float-btn-group-list {
-    align-items: center;
-    gap: 8px;
-  }
-
-  .mobile-floating-navigation-group .ant-float-btn:not(.ant-float-btn-group-trigger)::after,
-  .quick-record-floating-group .ant-float-btn:not(.ant-float-btn-group-trigger)::after {
-    position: absolute;
-    top: 50%;
-    min-width: 38px;
-    padding: 3px 7px;
-    color: #2c2c2c;
-    white-space: nowrap;
-    content: attr(aria-label);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 18px;
-    border: 2px solid #2c2c2c;
-    border-radius: 7px;
-    background: #fff;
-    box-shadow: 2px 2px 0 #2c2c2c;
-    transform: translateY(-50%);
-    pointer-events: none;
-  }
-
-  .mobile-floating-navigation.is-left-side
-    .ant-float-btn:not(.ant-float-btn-group-trigger)::after {
-    left: calc(100% + 8px);
-  }
-
-  .mobile-floating-navigation.is-right-side
-    .ant-float-btn:not(.ant-float-btn-group-trigger)::after,
-  .quick-record-floating-group
-    .ant-float-btn:not(.ant-float-btn-group-trigger)::after {
-    right: calc(100% + 8px);
-  }
-
-  .quick-record-floating-group {
-    inset-inline-end: 16px;
-    bottom: calc(20px + env(safe-area-inset-bottom));
-  }
-
-  .quick-record-floating-group .ant-float-btn {
-    width: 44px;
-    min-height: 44px;
-    height: 44px;
-  }
-
-  .quick-record-floating-group .ant-float-btn-group-trigger {
-    width: 52px;
-    min-height: 52px;
-    height: 52px;
-  }
-
-  .quick-record-floating-group .ant-float-btn-group-list {
-    align-items: center;
-    gap: 8px;
   }
 
   .top-spending-row {
@@ -3863,34 +3467,34 @@ body:has(.ant-drawer-open) .quick-record-floating-group {
   }
 }
 
-.spending-card .cashflow-view-switcher {
-  border-block-end: 1px solid #e3e7e1;
+.cashflow-card .cashflow-view-switcher {
+  border-block-end: 1px solid var(--rule);
 }
 
-.spending-card .cashflow-view-switcher .ant-segmented {
+.cashflow-card .cashflow-view-switcher .ant-segmented {
   padding: 0;
   background: transparent;
 }
 
-.spending-card .cashflow-view-switcher .ant-segmented-thumb {
+.cashflow-card .cashflow-view-switcher .ant-segmented-thumb {
   display: none;
 }
 
-.spending-card .cashflow-view-switcher .ant-segmented-item {
+.cashflow-card .cashflow-view-switcher .ant-segmented-item {
   border-radius: 0;
   border-block-end: 2px solid transparent;
-  color: #636a65;
+  color: var(--muted);
 }
 
-.spending-card .cashflow-view-switcher .ant-segmented-item:has(input:checked) {
-  color: #225b38;
-  border-block-end-color: #30734b;
+.cashflow-card .cashflow-view-switcher .ant-segmented-item:has(input:checked) {
+  color: var(--ink);
+  border-block-end-color: var(--ink);
   background: transparent;
   box-shadow: none;
   font-weight: 600;
 }
 
-.spending-card .cashflow-view-switcher .ant-segmented-item-label {
+.cashflow-card .cashflow-view-switcher .ant-segmented-item-label {
   padding: 0 14px 5px;
 }
 

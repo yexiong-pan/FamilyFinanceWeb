@@ -1,4 +1,6 @@
 export interface AuthenticatedUser {
+  role?: "OWNER" | "MEMBER";
+  scopes?: string[];
   userId: string;
   familyId: string;
   memberId: string;

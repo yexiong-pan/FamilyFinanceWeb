@@ -13,11 +13,11 @@ describe("FinancialPlanningService recurring cashflows", () => {
     const service = new FinancialPlanningService({
       family: { upsert: vi.fn() },
       financialSafetySettings: { upsert: vi.fn() },
-      monthlyReview: { upsert: vi.fn(async () => ({ actions: [] })) },
+      monthlyReview: { findUnique: vi.fn(async () => ({ actions: [] })) },
       account: { count: vi.fn(async () => 0) },
       liability: { count: vi.fn(async () => 0) }
     } as never, {
-      getMonthlyReview: vi.fn(async () => ({
+      getPositionComparison: vi.fn(async () => [{}, {review:{
         month: "2026-07",
         income: false,
         spending: false,
@@ -25,7 +25,7 @@ describe("FinancialPlanningService recurring cashflows", () => {
         liabilities: false,
         investments: false,
         review: false
-      })),
+      }}]),
       getDashboardSummary: vi.fn(async () => ({
         monthlyIncome: "0.00",
         monthlyExpense: "0.00",
@@ -53,12 +53,12 @@ describe("FinancialPlanningService recurring cashflows", () => {
     const service = new FinancialPlanningService({
       family: { upsert: vi.fn() },
       financialSafetySettings: { upsert: vi.fn() },
-      monthlyReview: { upsert: vi.fn(async () => ({ actions: [] })) },
+      monthlyReview: { findUnique: vi.fn(async () => ({ actions: [] })) },
       account: { count: vi.fn(async () => 0) }
     } as never, {
-      getMonthlyReview: vi.fn(async () => ({
+      getPositionComparison: vi.fn(async () => [{}, {review:{
         month: "2026-06", income: false, spending: false, assets: false, liabilities: false, investments: false, review: false
-      })),
+      }}]),
       getDashboardSummary: vi.fn(async () => ({ monthlyIncome: "0.00", monthlyExpense: "0.00", monthlyBalance: "0.00" })),
       listTransactions: vi.fn(async () => []),
       listLiabilitiesForMonth

@@ -89,6 +89,7 @@ export function FinancialSafetyPage({
   const selectedCategoryId = Form.useWatch<string | undefined>("categoryId", cashflowForm);
   const selectedCategory = categories.find((item) => item.id === selectedCategoryId);
   const { summary } = data;
+  const uncertain = summary.confidence === "insufficient";
   const confidence = confidenceMeta[summary.confidence];
 
   useEffect(() => {
@@ -107,6 +108,7 @@ export function FinancialSafetyPage({
         ? {
             ...editing,
             amount: Number(editing.amount),
+            includedThroughMonth: editing.includedThroughMonth ? dayjs(editing.includedThroughMonth + "-01") : undefined,
             startMonth: editing.startMonth ? dayjs(`${editing.startMonth}-01`) : undefined,
             endMonth: editing.endMonth ? dayjs(`${editing.endMonth}-01`) : undefined
           }
@@ -119,6 +121,7 @@ export function FinancialSafetyPage({
             accountId: undefined,
             categoryId: undefined,
             expenseNature: "fixed",
+            includedThroughMonth: undefined,
             startMonth: undefined,
             endMonth: undefined,
             isActive: true
@@ -134,6 +137,7 @@ export function FinancialSafetyPage({
       render: (value: string, record) => (
         <Space size={6}>
           <Text strong>{value}</Text>
+          {record.includedThroughMonth && <Tag>已计入至 {record.includedThroughMonth}</Tag>}
           {!record.isActive ? <Tag>已停用</Tag> : null}
         </Space>
       )
@@ -220,10 +224,10 @@ export function FinancialSafetyPage({
           <Card className={Number(summary.shortfall) > 0 ? "safety-metric-card is-danger" : "safety-metric-card is-safe"}>
             <Statistic
               title="未来30天安全可支配"
-              value={formatMoney(summary.safeToSpend)}
+              value={uncertain ? "待核对" : formatMoney(summary.safeToSpend)}
             />
             <Text type="secondary">
-              {Number(summary.shortfall) > 0
+              {uncertain ? "请先核对流动账户和负债" : Number(summary.shortfall) > 0
                 ? `资金缺口 ${formatMoney(summary.shortfall)}`
                 : "已扣除必要支出、还款、储蓄和应急金"}
             </Text>
@@ -232,7 +236,7 @@ export function FinancialSafetyPage({
         <Col xs={12} xl={6}>
           <Card className="safety-metric-card">
             <Statistic title="可用流动资金" value={formatMoney(summary.liquidAmount)} />
-            <Text type="secondary">资金用途为“日常可用”的账户</Text>
+            <Text type="secondary">按下方列出的流动账户汇总</Text>
           </Card>
         </Col>
         <Col xs={12} xl={6}>
@@ -275,15 +279,19 @@ export function FinancialSafetyPage({
           <SafetyEquationItem label="预计收入" value={summary.expectedIncome} sign="+" />
           <SafetyEquationItem label="必要支出" value={summary.requiredExpenses} sign="-" />
           <SafetyEquationItem label="银行卡负债还款" value={summary.debtPayments} sign="-" />
-          <SafetyEquationItem label="计划储蓄" value={summary.plannedSavings} sign="-" />
-          <SafetyEquationItem label="应急金底线" value={summary.emergencyReserve} sign="=" />
-          <SafetyEquationItem
-            label={Number(summary.shortfall) > 0 ? "资金缺口" : "安全可支配"}
-            value={Number(summary.shortfall) > 0 ? summary.shortfall : summary.safeToSpend}
-            sign=""
-            strong
-          />
+          {summary.endingBalance && <SafetyEquationItem label="预计期末余额" sign="=" value={summary.endingBalance} strong />}
         </div>
+        <Space orientation="vertical" size={6}>
+          <Text>从 {summary.asOfDate} 起算 30 天，同日先扣款再计预计收入。</Text>
+          {summary.minimumBalance && <Text strong>{summary.minimumDate} 预计余额最低，为 {formatMoney(summary.minimumBalance)}。</Text>}
+          <Text>最低余额扣除计划储蓄 {formatMoney(summary.plannedSavings)} 和应急金 {formatMoney(summary.emergencyReserve)} 后，计算可支配金额或缺口。</Text>
+          <details>
+            <summary>查看余额来源及核对时间</summary>
+            {summary.balances?.map((item, index) => <div key={index}>
+              {item.name} · {item.source === "missing" ? "缺少当月记录" : formatMoney(item.amount)} · {item.source === "snapshot" ? "月末快照" : "账户余额"} · 余额日期 {item.asOf ?? "待核对"} · 录入时间 {item.recordedAt ? new Date(item.recordedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "日期待核对"}
+            </div>)}
+          </details>
+        </Space>
         {Number(summary.mortgageProvidentFundOffset) > 0 ? (
           <Text type="secondary">其中住房贷款预计或实际由公积金月冲覆盖 {formatMoney(summary.mortgageProvidentFundOffset)}，未计入银行卡现金支出。</Text>
         ) : null}
@@ -340,6 +348,7 @@ export function FinancialSafetyPage({
                         <Tag icon={<CalendarOutlined />}>每月{item.dayOfMonth}日</Tag>
                         {item.memberName ? <Tag>{item.memberName}</Tag> : null}
                         {item.expenseNature ? renderExpenseNature(item.expenseNature) : null}
+                        {item.includedThroughMonth && <Tag>已计入至 {item.includedThroughMonth}</Tag>}
                         {!item.isActive ? <Tag>已停用</Tag> : null}
                       </Flex>
                       <Flex justify="end">
@@ -403,7 +412,7 @@ export function FinancialSafetyPage({
           <Form.Item
             name="liquidAccountIds"
             label="手工计入流动资金的账户"
-            extra="可选。不选择时，自动使用资金用途为“日常可用”的账户"
+            extra="可选。不选择时，自动使用按下方列出的流动账户汇总"
           >
             <Select
               mode="multiple"
@@ -444,6 +453,7 @@ export function FinancialSafetyPage({
               accountId: values.accountId,
               categoryId: values.categoryId,
               expenseNature: values.kind === "expense" ? values.expenseNature : undefined,
+              includedThroughMonth: values.includedThroughMonth?.format("YYYY-MM"),
               startMonth: values.startMonth?.format("YYYY-MM"),
               endMonth: values.endMonth?.format("YYYY-MM"),
               isActive: values.isActive
@@ -530,6 +540,9 @@ export function FinancialSafetyPage({
               </Form.Item>
             </Col>
           </Row>
+          <Form.Item name="includedThroughMonth" label="已计入余额至" extra="如果本期收支已经体现在账户余额中，选择对应月份，避免重复计算。">
+            <DatePicker picker="month" allowClear placeholder="尚未计入" disabledDate={value => value.isAfter(dayjs(),"month")} />
+          </Form.Item>
           <Form.Item name="isActive" label="启用" valuePropName="checked">
             <Switch />
           </Form.Item>
