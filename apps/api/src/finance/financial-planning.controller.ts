@@ -1,7 +1,5 @@
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Query } from "@nestjs/common";
 import type {
-  FinancialSafetyData,
-  FinancialSafetySettings,
   MonthlyReviewAction,
   MonthlyReviewDetail,
   MonthlyReviewStatus,
@@ -9,7 +7,6 @@ import type {
 } from "@family-finance/shared";
 import { FinancialPlanningService } from "./financial-planning.service";
 import type {
-  FinancialSafetySettingsInput,
   MonthlyReviewActionInput,
   MonthlyReviewContentInput,
   RecurringCashflowInput
@@ -22,16 +19,9 @@ export class FinancialPlanningController {
     private readonly financialPlanningService: FinancialPlanningService
   ) {}
 
-  @Get("financial-safety")
-  getFinancialSafety(@Query("month") month: string): Promise<FinancialSafetyData> {
-    return this.financialPlanningService.getFinancialSafety(month);
-  }
-
-  @Patch("financial-safety/settings")
-  updateFinancialSafetySettings(
-    @Body() input: FinancialSafetySettingsInput
-  ): Promise<FinancialSafetySettings> {
-    return this.financialPlanningService.updateFinancialSafetySettings(input);
+  @Get("recurring-cashflows")
+  listRecurringCashflows(): Promise<RecurringCashflow[]> {
+    return this.financialPlanningService.listRecurringCashflows();
   }
 
   @Post("recurring-cashflows")

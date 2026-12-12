@@ -278,7 +278,6 @@ function MonthlyReportPage({
             />
           ) : null}
 
-          <Button onClick={() => navigateToRoute({ page: "checkup", tab: "safety" })}>查看资金安全</Button>
           <Card
             title="家庭资产状态"
             className="report-asset-state-card"

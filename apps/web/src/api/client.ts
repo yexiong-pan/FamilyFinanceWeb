@@ -11,8 +11,6 @@ import type {
   FamilyMemberInfo,
   MonthlyCategoryExpense,
   FinanceTransaction,
-  FinancialSafetyData,
-  FinancialSafetySettings,
   BloodGlucoseRecord,
   BodyMeasurement,
   ExerciseIntensity,
@@ -130,7 +128,7 @@ export interface AppData {
   liabilities: Liability[];
   monthlyReview: MonthlyReviewStatus;
   monthlyReviewDetail: MonthlyReviewDetail;
-  financialSafety: FinancialSafetyData;
+  recurringCashflows: RecurringCashflow[];
 }
 
 const emptySummary: DashboardSummary = {
@@ -190,30 +188,7 @@ export const emptyData: AppData = {
     changes: [],
     actions: []
   },
-  financialSafety: {
-    settings: {
-      emergencyReserve: "0.00",
-      plannedMonthlySavings: "0.00",
-      liquidAccountIds: []
-    },
-    recurringCashflows: [],
-    summary: {
-      month: "",
-      asOfDate: "",
-      liquidAmount: "0.00",
-      expectedIncome: "0.00",
-      requiredExpenses: "0.00",
-      debtPayments: "0.00",
-      mortgageProvidentFundOffset: "0.00",
-      plannedSavings: "0.00",
-      emergencyReserve: "0.00",
-      safeToSpend: "0.00",
-      shortfall: "0.00",
-      confidence: "insufficient",
-      confidenceIssues: [],
-      upcomingObligations: []
-    }
-  }
+  recurringCashflows: []
 };
 
 export async function loadAppData(month: string, page: import("../navigation").PageKey, tab: string, owner: boolean): Promise<AppData> {
@@ -222,23 +197,22 @@ export async function loadAppData(month: string, page: import("../navigation").P
   const settings = page === "settings";
   const assets = page === "checkup" && tab === "assets";
   const liabilities = page === "checkup" && tab === "liabilities";
-  const safety = page === "checkup" && tab === "safety";
   const [familyMembers, archivedMembers, summary, accountTypes, categories, categoryMappings, accounts,
-    transactions, expenseTrend, debts, review, detail, financialSafety] = await Promise.all([
+    transactions, expenseTrend, debts, review, detail, recurringCashflows] = await Promise.all([
     getJson<FamilyMemberInfo[]>("/family-members"),
     settings && owner ? getJson<FamilyMemberInfo[]>("/family-members/archived") : [],
     report || cashflow || liabilities ? getJson<DashboardSummary>(`/dashboard/summary?month=${month}`) : emptySummary,
     settings || assets ? getJson<AccountTypeOption[]>("/account-types") : [],
-    settings || cashflow || report || safety ? getJson<Category[]>("/categories") : [],
+    settings || cashflow || report ? getJson<Category[]>("/categories") : [],
     settings || page === "spending" ? getJson<CategoryMapping[]>("/category-mappings") : [],
-    assets || page === "mortgage" ? getJson<Account[]>("/accounts") :
-      cashflow || safety ? getJson<Account[]>(`/accounts?month=${month}`) : [],
+    assets || settings || page === "mortgage" ? getJson<Account[]>("/accounts") :
+      cashflow ? getJson<Account[]>(`/accounts?month=${month}`) : [],
     report || (cashflow && tab === "summary") ? getJson<FinanceTransaction[]>(`/transactions?month=${month}`) : [],
     report || (page === "spending" && tab === "trend") ? getJson<MonthlyCategoryExpense[]>(`/transactions/expense-trend?month=${month}`) : [],
     liabilities ? getJson<Liability[]>(`/liabilities?month=${month}`) : [],
     liabilities || cashflow ? getJson<MonthlyReviewStatus>(`/monthly-review?month=${month}`) : emptyData.monthlyReview,
     report ? getJson<MonthlyReviewDetail>(`/monthly-review/detail?month=${month}`) : emptyMonthlyReviewDetail(month),
-    report || safety ? getJson<FinancialSafetyData>(`/financial-safety?month=${month}`) : emptyFinancialSafety(month)
+    settings ? getJson<RecurringCashflow[]>("/recurring-cashflows") : []
   ]);
   if (report && summary.position && summary.position.revision !== (detail.status.revision ?? 0)) {
     throw new Error("月度数据已改变，请重新加载");
@@ -246,7 +220,7 @@ export async function loadAppData(month: string, page: import("../navigation").P
   return {
     summary, members: familyMembers.map(member => member.name), familyMembers, archivedMembers,
     accountTypes, categories, categoryMappings, accounts, transactions, expenseTrend, liabilities: debts,
-    monthlyReview: report ? { ...detail.status, month } : review, monthlyReviewDetail: detail, financialSafety
+    monthlyReview: report ? { ...detail.status, month } : review, monthlyReviewDetail: detail, recurringCashflows
   };
 }
 
@@ -270,33 +244,6 @@ function emptyMonthlyReviewDetail(month: string): MonthlyReviewDetail {
     checks: [],
     changes: [],
     actions: []
-  };
-}
-
-function emptyFinancialSafety(month: string): FinancialSafetyData {
-  return {
-    settings: {
-      emergencyReserve: "0.00",
-      plannedMonthlySavings: "0.00",
-      liquidAccountIds: []
-    },
-    recurringCashflows: [],
-    summary: {
-      month,
-      asOfDate: `${month}-01`,
-      liquidAmount: "0.00",
-      expectedIncome: "0.00",
-      requiredExpenses: "0.00",
-      debtPayments: "0.00",
-      mortgageProvidentFundOffset: "0.00",
-      plannedSavings: "0.00",
-      emergencyReserve: "0.00",
-      safeToSpend: "0.00",
-      shortfall: "0.00",
-      confidence: "insufficient",
-      confidenceIssues: [],
-      upcomingObligations: []
-    }
   };
 }
 
@@ -719,12 +666,6 @@ export type RecurringCashflowInput = {
   endMonth?: string;
   isActive?: boolean;
 };
-
-export async function updateFinancialSafetySettings(
-  input: FinancialSafetySettings
-): Promise<FinancialSafetySettings> {
-  return patchJson("/financial-safety/settings", input);
-}
 
 export async function createRecurringCashflow(
   input: RecurringCashflowInput

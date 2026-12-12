@@ -607,8 +607,7 @@ body .ant-drawer-bottom .ant-drawer-body {
   background: #222;
   color: white;
 }
-.app-content .metric-card .ant-statistic-content,
-.app-content .safety-metric-card .ant-statistic-content {
+.app-content .metric-card .ant-statistic-content {
   font-weight: 650;
   letter-spacing: -0.02em;
 }
@@ -619,8 +618,7 @@ body .ant-drawer-bottom .ant-drawer-body {
   padding-top: 6px;
 }
 .app-content .health-metric-card,
-.app-content .metric-card,
-.app-content .safety-metric-card:not(.is-danger) {
+.app-content .metric-card {
   background: #f8f8f8;
   border-color: transparent;
 }

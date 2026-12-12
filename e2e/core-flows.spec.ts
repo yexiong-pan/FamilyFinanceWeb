@@ -23,12 +23,22 @@ async function check(page: Page, name: string) {
 test("登录后切月失败时隐藏旧金额，重试后按新月份显示", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
+  const retiredRequests: string[] = [];
+  page.on("request", req => {
+    if (req.url().includes("/api/financial-safety")) retiredRequests.push(req.url());
+  });
   await page.route("**/api/category-mappings*", (route) => route.abort());
   await page.goto("/report/monthly?month=" + month);
   await page.locator("input[type=email],#email").first().fill(credentials.email);
   await page.locator("input[type=password]").fill(credentials.password);
   await page.locator("button[type=submit]").click();
-  await expect(page.getByText("未来30天安全可支配", { exact: true }).first()).toBeVisible();
+  await expect(page.locator(".balance-label")).toHaveText("本月结余");
+  const summary = await (await page.request.get("/api/dashboard/summary?month=" + month)).json();
+  const monthlyBalance = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" })
+    .format(Number(summary.monthlyBalance));
+  await expect(page.locator(".balance-value")).toHaveText(monthlyBalance);
+  await expect(page.locator(".overview-metrics button")).toHaveCount(2);
+  await expect(page.locator(".app-content")).not.toContainText("资金安全");
   await expect(page.locator(".app-content")).toContainText("3,000.00");
   await check(page, "monthly");
   await page.route("**/api/dashboard/summary?*", (route) =>
@@ -43,6 +53,7 @@ test("登录后切月失败时隐藏旧金额，重试后按新月份显示", as
   await page.getByRole("button", { name: /重\s*试/ }).click();
   await expect(page.getByText("未盘点", { exact: true }).first()).toBeVisible();
   await check(page, "retry");
+  expect(retiredRequests).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -86,7 +97,6 @@ test("健康独立加载、归档、房贷更正入口与登录后关键页面",
   await expect(page.getByText("撤销本期确认并重新核对？")).toBeVisible();
   await check(page, "mortgage");
   for (const [path, name] of [
-    ["checkup/safety", "safety"],
     ["checkup/assets", "assets"],
     ["calendar/month", "calendar"],
     ["checkup/history", "history"],
@@ -102,6 +112,25 @@ test("健康独立加载、归档、房贷更正入口与登录后关键页面",
   await expect(page.getByText(/当前筛选 \d+ 笔/)).toBeVisible();
   await expect(page).toHaveURL(/status=confirmed/);
   expect(errors).toEqual([]);
+});
+
+test("旧盘点链接转到资产清单，周期性收支可从设置管理", async ({ page }) => {
+  expect((await page.request.post("/api/auth/login", { data: credentials })).ok()).toBeTruthy();
+  expect((await page.request.get("/api/financial-safety?month=" + month)).status()).toBe(404);
+  expect((await page.request.patch("/api/financial-safety/settings", { data: {} })).status()).toBe(404);
+  await page.goto("/checkup/safety?month=" + month);
+  await expect(page).toHaveURL(new RegExp("/checkup/assets\\?month=" + month + "$"));
+  const nav = page.getByRole("navigation", { name: "财务盘点" });
+  await expect(nav.getByRole("button")).toHaveCount(3);
+  await expect(nav).not.toContainText("资金安全");
+  await page.goto("/settings");
+  await page.getByRole("tab", { name: "周期性收支" }).click();
+  await expect(page.getByText("测试支出", { exact: true }).first()).toBeVisible();
+  await check(page, "recurring");
+  const tabBar = page.locator(".ant-tabs-nav-wrap").first();
+  expect(await tabBar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "新增项目" }).click();
+  await expect(page.getByText("新增周期项目", { exact: true })).toBeVisible();
 });
 
 test("成员权限、归档停用及独立集成凭证", async ({ request, playwright }, info) => {
@@ -174,8 +203,11 @@ test("新版月报、导航、金额开关、快速记账和搜索", async ({ pa
   await check(page, "entry");
   const note = "界面验证" + page.viewportSize()!.width;
   const before = await page.locator(".overview-metrics strong").nth(1).innerText();
-  await page.locator(".ant-drawer-open .ant-select").first().click();
-  await page.locator(".ant-select-dropdown:visible .ant-select-item-option").first().click();
+  const category = page.locator(".ant-drawer-open").getByRole("combobox", { name: "分类" });
+  await category.press("ArrowDown");
+  await expect(category).toHaveAttribute("aria-expanded", "true");
+  await category.press("Enter");
+  await expect(category).toHaveAttribute("aria-expanded", "false");
   await page.locator(".ant-drawer-open .ant-input-number-input").fill("1.25");
   await page.locator(".ant-drawer-open textarea").fill(note);
   const submitted = page.waitForResponse(

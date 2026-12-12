@@ -1,5 +1,3 @@
-import type { MortgageCashflow, SafetyObligation } from "@family-finance/shared";
-
 export function paidByMonth(rows: Array<{ date: Date; amount: { toString(): string } }>) {
   const totals: Record<string, number> = {};
   for (const row of rows) {
@@ -25,7 +23,7 @@ export function buildLiabilityObligations(
   }>,
   start: Date,
   end: Date
-): SafetyObligation[] {
+) {
   return liabilities.flatMap((item) => {
     if (
       item.mortgageId ||
@@ -59,20 +57,6 @@ export function buildLiabilityObligations(
   });
 }
 
-export function buildMortgageCashflowObligations(cashflows: MortgageCashflow[]): SafetyObligation[] {
-  return cashflows.map((cashflow) => {
-    const offset = Number(cashflow.providentFundOffset);
-    const suffix = offset > 0 ? `（公积金月冲 ${cashflow.providentFundOffset}）` : "（银行卡全额支付）";
-    return {
-      id: `mortgage:${cashflow.mortgageId}:${cashflow.dueDate}`,
-      name: `${cashflow.mortgageName}${suffix}`,
-      date: cashflow.dueDate,
-      kind: "debt" as const,
-      amount: cashflow.selfFundAmount
-    };
-  });
-}
-
 export function isIncompleteMonthlyLiability(item: {
   status: string;
   repaymentSchedule?: string;
@@ -86,7 +70,7 @@ export function isIncompleteMonthlyLiability(item: {
   );
 }
 
-export function monthlyOccurrences(dayOfMonth: number, start: Date, end: Date): Date[] {
+function monthlyOccurrences(dayOfMonth: number, start: Date, end: Date): Date[] {
   const result: Date[] = [];
   let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
   while (cursor <= end) {

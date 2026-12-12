@@ -2,7 +2,7 @@ import { type CashflowFilters, writeCashflowFilters } from "./data/cashflow-rout
 
 export type PageKey = "report" | "spending" | "income" | "checkup" | "mortgage" | "calendar" | "health" | "settings";
 export type CashflowTabKey = "summary" | "details" | "trend";
-export type CheckupTabKey = "assets" | "history" | "safety" | "liabilities";
+export type CheckupTabKey = "assets" | "history" | "liabilities";
 export type ReportTabKey = "monthly" | "yearly";
 export type CalendarTabKey = "month" | "year" | "events";
 export type HealthTabKey = "overview" | "glucose" | "medication" | "body";
@@ -47,7 +47,7 @@ const routePaths = new Map<string, AppRoute>([
   ["/checkup", { page: "checkup", tab: "assets" }],
   ["/checkup/assets", { page: "checkup", tab: "assets" }],
   ["/checkup/accounts", { page: "checkup", tab: "assets" }],
-  ["/checkup/safety", { page: "checkup", tab: "safety" }],
+  ["/checkup/safety", { page: "checkup", tab: "assets" }],
   ["/checkup/liabilities", { page: "checkup", tab: "liabilities" }],
   ["/checkup/investments", { page: "checkup", tab: "assets" }],
   ["/checkup/history", { page: "checkup", tab: "history" }],

@@ -52,7 +52,6 @@ describe("page navigation paths", () => {
     expect(pathForRoute({ page: "income", tab: "summary" })).toBe("/income/summary");
     expect(pathForRoute({ page: "income", tab: "details" })).toBe("/income/details");
     expect(pathForRoute({ page: "checkup", tab: "assets" })).toBe("/checkup/assets");
-    expect(pathForRoute({ page: "checkup", tab: "safety" })).toBe("/checkup/safety");
     expect(pathForRoute({ page: "checkup", tab: "liabilities" })).toBe("/checkup/liabilities");
     expect(routeFromPath("/checkup/accounts")).toEqual({ page: "checkup", tab: "assets" });
     expect(routeFromPath("/checkup/investments")).toEqual({ page: "checkup", tab: "assets" });
@@ -72,7 +71,7 @@ describe("page navigation paths", () => {
     expect(routeFromPath("/spending")).toEqual({ page: "spending", tab: "summary" });
     expect(routeFromPath("/report/yearly")).toEqual({ page: "report", tab: "yearly" });
     expect(routeFromPath("/income/details")).toEqual({ page: "income", tab: "details" });
-    expect(routeFromPath("/checkup/safety")).toEqual({ page: "checkup", tab: "safety" });
+    expect(routeFromPath("/checkup/safety")).toEqual({ page: "checkup", tab: "assets" });
     expect(routeFromPath("/checkup/history")).toEqual({ page: "checkup", tab: "history" });
     expect(routeFromPath("/mortgage/rates")).toEqual({ page: "mortgage", tab: "rates" });
     expect(routeFromPath("/calendar/year")).toEqual({ page: "calendar", tab: "year" });

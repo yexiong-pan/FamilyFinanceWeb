@@ -20,7 +20,7 @@ const db = new PrismaService();
 const repo = new PrismaFinanceRepository(db);
 const mort = new MortgageService(db, repo);
 const fin = new FinanceService(repo, mort);
-const plan = new FinancialPlanningService(db, fin, mort);
+const plan = new FinancialPlanningService(db, fin);
 const health = new HealthService(db);
 const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
 const month = today.slice(0, 7);
@@ -39,11 +39,6 @@ async function main() {
     ownerName
   });
   await fin.saveMonthlyAssets({ month, savedAt: null, balances: [{ accountId: a.id, value: "3000.00" }] });
-  await plan.updateFinancialSafetySettings({
-    liquidAccountIds: [a.id],
-    emergencyReserve: "0",
-    plannedMonthlySavings: "0"
-  });
   const recurring = await plan.createRecurringCashflow({
     name: "测试支出",
     kind: "expense",
@@ -54,13 +49,11 @@ async function main() {
     endMonth: month,
     isActive: true
   });
-  const safety = (await plan.getFinancialSafety(month)).summary;
   assert.equal((await fin.getDashboardSummary(month)).totalAssets, "3000.00");
-  assert.equal(safety.liquidAmount, "3000.00");
-  assert.equal(safety.safeToSpend, "2900.00");
-  assert.equal(safety.balances[0].asOf, today);
+  assert.equal((await fin.listAccountsForMonth(month)).find(row => row.id === a.id).balanceAsOf, today);
+  assert.deepEqual(await plan.listRecurringCashflows(), [recurring]);
   await plan.updateRecurringCashflow(recurring.id, { ...recurring, includedThroughMonth: month });
-  assert.equal((await plan.getFinancialSafety(month)).summary.safeToSpend, "3000.00");
+  assert.equal((await plan.listRecurringCashflows())[0].includedThroughMonth, month);
   await plan.updateRecurringCashflow(recurring.id, recurring);
   const input = {
     name: "车贷",
@@ -79,8 +72,6 @@ async function main() {
     const amount = (entries) => entries?.find((row) => row.type === "liability")?.amount;
     assert.equal(amount(day?.entries), expected);
     assert.equal(amount((await calendar.today(undefined, true)).entries), expected);
-    const safety = (await plan.getFinancialSafety(month)).summary;
-    assert.equal(safety.upcomingObligations.find((row) => row.kind === "debt" && row.date === today)?.amount, expected);
   }
   await checkDue("100.00");
   await fin.repayLiability(liability.id, { date: today, amount: "40" }, month);
@@ -123,7 +114,6 @@ async function main() {
     month
   );
   await checkDue(undefined);
-  assert.equal((await plan.getFinancialSafety(month)).summary.debtPayments, "0.00");
 
   const loan = await mort.createMortgage({
     name: "测试房贷",

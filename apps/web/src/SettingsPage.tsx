@@ -1,3 +1,4 @@
+import { RecurringCashflows } from "./RecurringCashflows";
 import { PlusOutlined } from "@ant-design/icons";
 import type { AccountTypeOption, FamilyMemberInfo } from "@family-finance/shared";
 import {
@@ -68,7 +69,7 @@ export default function SettingsPage(props: PageProps) {
   const [mappingForm] = Form.useForm();
   const [categorySearch, setCategorySearch] = useState("");
   const [mappingSearch, setMappingSearch] = useState("");
-  const [settingsSection, setSettingsSection] = useState<"basic" | "mappings">("basic");
+  const [settingsSection, setSettingsSection] = useState<"basic" | "mappings" | "recurring">("basic");
   const mappingKind = Form.useWatch<"expense" | "income">("kind", mappingForm) ?? "expense";
   const visibleCategories = props.data.categories.filter(
     (category) =>
@@ -140,10 +141,12 @@ export default function SettingsPage(props: PageProps) {
       <Col xs={24}>
         <Tabs
           activeKey={settingsSection}
-          onChange={(key) => setSettingsSection(key as "basic" | "mappings")}
+          tabBarGutter={isMobile ? 20 : undefined}
+          onChange={(key) => setSettingsSection(key as "basic" | "mappings" | "recurring")}
           items={[
-            { key: "basic", label: "成员、账户类型与分类" },
-            { key: "mappings", label: "账单分类映射" }
+            { key: "basic", label: isMobile ? "基础设置" : "成员、账户类型与分类" },
+            { key: "mappings", label: isMobile ? "分类映射" : "账单分类映射" },
+            { key: "recurring", label: "周期性收支" }
           ]}
         />
       </Col>
@@ -450,6 +453,11 @@ export default function SettingsPage(props: PageProps) {
             </Card>
           </Col>
         </>
+      ) : null}
+      {settingsSection === "recurring" ? (
+        <Col xs={24}>
+          <RecurringCashflows data={props.data} submit={props.submit} />
+        </Col>
       ) : null}
       {settingsSection === "mappings" ? (
         <Col xs={24}>

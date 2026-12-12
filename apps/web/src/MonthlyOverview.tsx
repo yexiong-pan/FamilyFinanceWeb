@@ -62,17 +62,14 @@ export default function MonthlyOverview({
 }: Props) {
   const [selecting, setSelecting] = useState(false);
   const { today, memberId } = actions;
-  const { summary: safe } = data.financialSafety;
+  const balance = formatMoney(data.summary.monthlyBalance);
   const bars = recentExpenses(monthKey, data.expenseTrend);
   const max = Math.max(...bars.map((bar) => bar.amount), 0.01);
   const metrics = [
     { label: "本月收入", money: data.summary.monthlyIncome, route: { page: "income", tab: "details" } },
-    { label: "本月支出", money: data.summary.monthlyExpense, route: { page: "spending", tab: "details" } },
-    { label: "本月结余", money: data.summary.monthlyBalance, route: { page: "checkup", tab: "safety" } }
+    { label: "本月支出", money: data.summary.monthlyExpense, route: { page: "spending", tab: "details" } }
   ] as const;
   const hasWeight = memberId && today.day?.weightRecordedMemberIds?.includes(memberId);
-  const unavailable = safe.confidence === "insufficient";
-  const largeBalance = formatMoney(safe.safeToSpend).length > 12;
   const digits = Math.max(...metrics.map((m) => formatMoney(m.money).replace(/\.00$/, "").length));
   const calculator = <img src="/illustrations/calculator.png" alt="" />;
   return (
@@ -100,23 +97,14 @@ export default function MonthlyOverview({
       <div className="overview-grid">
         <section className="overview-balance">
           <div className="balance-label">
-            <span>未来30天安全可支配</span>
+            <span>本月结余</span>
             <button onClick={toggleHidden} aria-label={hidden ? "显示月报金额" : "隐藏月报金额"}>
               {hidden ? <EyeInvisibleOutlined /> : <EyeOutlined />}
             </button>
           </div>
-          <button
-            className={largeBalance ? "balance-value long" : "balance-value"}
-            title="查看资金安全"
-            onClick={() => navigate({ page: "checkup", tab: "safety" })}
-          >
-            {unavailable ? "待核对" : hidden ? "••••••" : formatMoney(safe.safeToSpend)}
-          </button>
-          {unavailable ? (
-            <div className="overview-warning">请先核对余额和负债记录</div>
-          ) : Number(safe.shortfall) > 0 ? (
-            <div className="overview-warning">预计资金缺口 {hidden ? "••••" : formatMoney(safe.shortfall)}</div>
-          ) : null}
+          <div className={balance.length > 12 ? "balance-value long" : "balance-value"}>
+            {hidden ? "••••••" : balance}
+          </div>
           <div className={"overview-metrics" + (digits > 8 ? " long" : "") + (digits > 12 ? " stacked" : "")}>
             {metrics.map(({ label, money, route }) => (
               <button key={label} onClick={() => navigate(route)}>

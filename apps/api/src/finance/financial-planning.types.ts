@@ -20,12 +20,6 @@ export interface RecurringCashflowInput {
   isActive?: boolean;
 }
 
-export interface FinancialSafetySettingsInput {
-  emergencyReserve: string;
-  plannedMonthlySavings: string;
-  liquidAccountIds?: string[];
-}
-
 export interface MonthlyReviewContentInput extends MonthlyReviewContent {}
 
 export interface MonthlyReviewActionInput {

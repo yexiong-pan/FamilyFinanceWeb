@@ -393,57 +393,6 @@ body {
   color: #8c8c8c;
 }
 
-.safety-metric-card {
-  height: 100%;
-}
-
-.safety-metric-card.is-safe {
-  border-color: #ddd;
-}
-
-.safety-metric-card.is-danger {
-  border-color: #ff4d4f;
-}
-
-.safety-confidence-alert {
-  margin-bottom: 16px;
-}
-
-.safety-equation {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(120px, 1fr));
-  gap: 8px;
-  overflow-x: auto;
-}
-
-.safety-equation-item {
-  display: grid;
-  grid-template-columns: 16px 1fr;
-  gap: 4px 6px;
-  min-width: 120px;
-  padding: 10px;
-  border: 1px solid #e3e3e3;
-  border-radius: 8px;
-  background: #fff;
-}
-
-.safety-equation-item > :last-child {
-  grid-column: 2;
-}
-
-.safety-equation-item.is-result {
-  border-color: #aaa;
-  background: #f7f7f7;
-}
-
-.safety-equation-sign {
-  grid-row: 1 / span 2;
-  align-self: center;
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.safety-obligation-list,
 .review-action-list,
 .review-check-list {
   display: flex;
@@ -451,7 +400,6 @@ body {
   gap: 8px;
 }
 
-.safety-obligation-item,
 .review-action-item {
   display: flex;
   align-items: center;
@@ -461,13 +409,8 @@ body {
   border-bottom: 1px solid #f0f0f0;
 }
 
-.safety-obligation-item:last-child,
 .review-action-item:last-child {
   border-bottom: 0;
-}
-
-.drawer-submit-button {
-  margin-top: 16px;
 }
 
 .review-section {
@@ -630,25 +573,6 @@ button.expense-nature-summary:focus-visible {
 }
 
 @media (max-width: 767px) {
-  .safety-equation {
-    grid-template-columns: 1fr;
-    overflow-x: visible;
-  }
-
-  .safety-equation-item {
-    grid-template-columns: 20px 1fr auto;
-    min-width: 0;
-    align-items: center;
-  }
-
-  .safety-equation-item > :last-child {
-    grid-column: 3;
-  }
-
-  .safety-equation-sign {
-    grid-row: auto;
-  }
-
   .review-change-grid {
     grid-template-columns: 1fr;
   }

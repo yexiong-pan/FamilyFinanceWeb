@@ -45,7 +45,6 @@ import { type CheckupTabKey } from "./navigation";
 import { accountTypeOptionsFromSettings } from "./accountTypes";
 import { assetPurposeOptions } from "./assetPurpose";
 import { MonthlyAssetComparison, MonthlyAssetEntry } from "./AssetCheckup";
-import { FinancialSafetyPage } from "./FinancialSafetyPage";
 
 import {
   PageProps,
@@ -81,7 +80,6 @@ export default function CheckupPage(
             [
               ["assets", "资产清单"],
               ["history", "历史趋势"],
-              ["safety", "资金安全"],
               ["liabilities", "负债"]
             ] as const
           ).map(([tab, label]) => (
@@ -98,15 +96,6 @@ export default function CheckupPage(
       </nav>
       {props.tab === "assets" ? <AssetManagementPage {...props} key={props.monthKey} /> : null}
       {props.tab === "history" ? <MonthlyAssetComparison month={props.monthKey} version={props.dataVersion} /> : null}
-      {props.tab === "safety" ? (
-        <FinancialSafetyPage
-          data={props.data.financialSafety}
-          accounts={props.data.accounts}
-          categories={props.data.categories}
-          members={props.data.members}
-          submit={props.submit}
-        />
-      ) : null}
       {props.tab === "liabilities" ? <LiabilitiesPage {...props} /> : null}
     </Space>
   );
@@ -366,7 +355,7 @@ function LiabilitiesPage(props: PageProps) {
           type="info"
           showIcon
           title="住房贷款已按公积金冲抵后计入现金流"
-          description="合同应还仍用于展示贷款义务；资金安全和月供收入比只使用银行卡实际或预计补款。"
+          description="合同应还显示完整月供。月供收入比按银行卡实际或预计补款计算。"
         />
       ) : null}
       <Card
@@ -880,7 +869,7 @@ function LiabilityFormFields({
               </Form.Item>
             </>
           ) : (
-            <Alert type="info" showIcon title="非固定还款不计入月供与未来30天还款预算。" />
+            <Alert type="info" showIcon title="非固定还款不计入月供。" />
           )
         }
       </Form.Item>

@@ -1,182 +1,47 @@
 import { currentFinanceMonth } from "./finance-values";
-import { buildLiabilityObligations, buildMortgageCashflowObligations, isIncompleteMonthlyLiability, monthlyOccurrences } from "./obligations";
+import { isIncompleteMonthlyLiability } from "./obligations";
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type {
-  FinancialSafetyData,
-  FinancialSafetySettings,
   FinanceTransaction,
   MonthlyReviewAction,
   MonthlyReviewChange,
   MonthlyReviewDetail,
   MonthlyReviewStatus,
-  MortgageCashflow,
-  RecurringCashflow,
-  SafetyConfidence,
-  SafetyObligation
+  RecurringCashflow
 } from "@family-finance/shared";
-import {
-  calculateMonthlyCashflow,
-  calculateEmergencyCoverageMonths,
-  projectCash,
-  normalizeMoney
-} from "@family-finance/shared";
+import { calculateMonthlyCashflow, normalizeMoney } from "@family-finance/shared";
 import type {
-  FinancialSafetySettingsInput,
   MonthlyReviewActionInput,
   MonthlyReviewContentInput,
   RecurringCashflowInput
 } from "./financial-planning.types";
 import { FinanceService } from "./finance.service";
 import { PrismaService } from "../prisma.service";
-import { MortgageService } from "./mortgage.service";
 
 const DEFAULT_FAMILY_ID = "default-family";
 const DEFAULT_FAMILY_NAME = "我的家庭";
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
-const EMPTY_MORTGAGE_CASHFLOWS = {
-  mortgageCashflowObligations: async () => []
-} satisfies Pick<MortgageService, "mortgageCashflowObligations">;
 
 @Injectable()
 export class FinancialPlanningService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(FinanceService) private readonly financeService: FinanceService,
-    @Inject(MortgageService) private readonly mortgageService: Pick<MortgageService, "mortgageCashflowObligations"> = EMPTY_MORTGAGE_CASHFLOWS
+    @Inject(FinanceService) private readonly financeService: FinanceService
   ) {}
 
-  async onModuleInit() { await this.ensurePlanningData(); }
+  async onModuleInit() { await this.ensureFamily(); }
 
-  async getFinancialSafety(month: string): Promise<FinancialSafetyData> {
-    assertMonth(month);
-    const referenceDate = safetyReferenceDate(month);
-    const horizonEnd = addUtcDays(referenceDate, 29);
-    const [settings, recurringRows, accounts, liabilities, essentialTransactions, mortgageCashflows] = await Promise.all([
-      this.prisma.financialSafetySettings.findUniqueOrThrow({ where: { familyId: DEFAULT_FAMILY_ID } }),
-      this.prisma.recurringCashflow.findMany({
-        where: { familyId: DEFAULT_FAMILY_ID },
-        include: { category: { select: { name: true } } },
-        orderBy: [{ isActive: "desc" }, { dayOfMonth: "asc" }, { createdAt: "asc" }]
-      }),
-      this.financeService.listAccountsForMonth(month),
-      this.financeService.listLiabilitiesForMonth(month),
-      this.listEssentialTransactions(month),
-      this.mortgageService.mortgageCashflowObligations(formatDate(referenceDate), formatDate(horizonEnd))
-    ]);
-
-    const recurringCashflows = recurringRows.map(mapRecurringCashflow);
-    const pendingMortgages = mortgageCashflows.filter((row) => row.status !== "confirmed");
-    const managedMortgageLiabilityIds = new Set(mortgageCashflows.map((cashflow) => cashflow.liabilityId));
-    const upcomingObligations = [
-      ...buildRecurringObligations(recurringCashflows, referenceDate, horizonEnd),
-      ...buildLiabilityObligations(liabilities.filter((liability) => !managedMortgageLiabilityIds.has(liability.id)), referenceDate, horizonEnd),
-      ...buildMortgageCashflowObligations(pendingMortgages)
-    ].sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name));
-    const expectedIncome = sumMoney(
-      upcomingObligations.filter((item) => item.kind === "income").map((item) => item.amount)
-    );
-    const requiredExpenses = sumMoney(
-      upcomingObligations.filter((item) => item.kind === "expense").map((item) => item.amount)
-    );
-    const debtPayments = sumMoney(
-      upcomingObligations.filter((item) => item.kind === "debt").map((item) => item.amount)
-    );
-    const mortgageProvidentFundOffset = sumMoney(pendingMortgages.map((item) => item.providentFundOffset));
-    const selectedLiquidAccountIds = new Set(settings.liquidAccountIds);
-    const liquidAccounts = settings.liquidAccountIds.length > 0
-      ? accounts.filter((account) => selectedLiquidAccountIds.has(account.id))
-      : accounts.filter((account) => account.purpose === "daily");
-    const liquidAmount = sumMoney(liquidAccounts.map((account) => account.currentValue));
-    const emergencyReserve = money(settings.emergencyReserve);
-    const plannedSavings = money(settings.plannedMonthlySavings);
-    const safeResult = projectCash({ liquidAmount, plannedSavings, emergencyReserve }, formatDate(referenceDate), upcomingObligations);
-    const balances = liquidAccounts.map((account) => ({
-      name: account.name, amount: account.currentValue, asOf: account.balanceAsOf, recordedAt: account.balanceRecordedAt,
-      source: account.snapshotStatus === "missing" ? "missing" as const :
-        account.snapshotStatus === "available" ? "snapshot" as const : "live" as const
-    }));
-    const confidenceIssues = buildConfidenceIssues({
-      month,
-      liquidAccounts: liquidAccounts.map((account) => ({ updatedAt: account.balanceRecordedAt })),
-      liquidAccountsExplicitlySelected: settings.liquidAccountIds.length > 0,
-      recurringCount: recurringCashflows.filter((item) => item.isActive).length,
-      liabilities
-    });
-    const uncertain = balances.some((item) => !item.recordedAt || item.source === "missing")
-      || (settings.liquidAccountIds.length > 0 && settings.liquidAccountIds.length !== liquidAccounts.length);
-    if (month !== currentFinanceMonth()) confidenceIssues.push("历史和预选月份按现有计划估算，请以当月实际记录为准");
-    if (uncertain) confidenceIssues.push("余额日期或当月快照缺失，请核对流动账户");
-    if (liabilities.some((item) => item.snapshotStatus === "missing")) confidenceIssues.push("部分历史负债缺少当月记录");
-    const confidence: SafetyConfidence = liquidAccounts.length === 0 || uncertain || liabilities.some(item => item.snapshotStatus === "missing")
-      ? "insufficient"
-      : confidenceIssues.length === 0
-        ? "reliable"
-        : "estimate";
-    const averageEssentialExpense = averageMonthlyExpense(essentialTransactions, 3);
-    const emergencyCoverageMonths = calculateEmergencyCoverageMonths(
-      emergencyReserve,
-      averageEssentialExpense
-    );
-
-    return {
-      settings: {
-        emergencyReserve,
-        plannedMonthlySavings: plannedSavings,
-        liquidAccountIds: settings.liquidAccountIds
-      },
-      recurringCashflows,
-      summary: {
-        month,
-        asOfDate: formatDate(referenceDate),
-        liquidAmount,
-        expectedIncome,
-        requiredExpenses,
-        debtPayments,
-        mortgageProvidentFundOffset,
-        plannedSavings,
-        emergencyReserve,
-        ...safeResult,
-        balances,
-        ...(emergencyCoverageMonths === undefined ? {} : { emergencyCoverageMonths }),
-        confidence,
-        confidenceIssues,
-        upcomingObligations
-      }
-    };
-  }
-
-  async updateFinancialSafetySettings(
-    input: FinancialSafetySettingsInput
-  ): Promise<FinancialSafetySettings> {
-    await this.ensurePlanningData();
-    const liquidAccountIds = [...new Set(input.liquidAccountIds ?? [])];
-    const accountCount = await this.prisma.account.count({
-      where: {
-        familyId: DEFAULT_FAMILY_ID,
-        deletedAt: null,
-        id: { in: liquidAccountIds }
-      }
-    });
-    if (accountCount !== liquidAccountIds.length) {
-      throw new BadRequestException("流动资金账户包含无效账户");
-    }
-    const settings = await this.prisma.financialSafetySettings.update({
+  async listRecurringCashflows(): Promise<RecurringCashflow[]> {
+    const rows = await this.prisma.recurringCashflow.findMany({
       where: { familyId: DEFAULT_FAMILY_ID },
-      data: {
-        emergencyReserve: normalizeMoney(input.emergencyReserve),
-        plannedMonthlySavings: normalizeMoney(input.plannedMonthlySavings),
-        liquidAccountIds
-      }
+      include: { category: { select: { name: true } } },
+      orderBy: [{ isActive: "desc" }, { dayOfMonth: "asc" }, { createdAt: "asc" }]
     });
-    return {
-      emergencyReserve: money(settings.emergencyReserve),
-      plannedMonthlySavings: money(settings.plannedMonthlySavings),
-      liquidAccountIds: settings.liquidAccountIds
-    };
+    return rows.map(mapRecurringCashflow);
   }
 
   async createRecurringCashflow(input: RecurringCashflowInput): Promise<RecurringCashflow> {
-    await this.ensurePlanningData();
+    await this.ensureFamily();
     validateRecurringCashflow(input);
     const data = await this.resolveRecurringCashflowData(input);
     const row = await this.prisma.recurringCashflow.create({
@@ -190,7 +55,7 @@ export class FinancialPlanningService {
     id: string,
     input: RecurringCashflowInput
   ): Promise<RecurringCashflow> {
-    await this.ensurePlanningData();
+    await this.ensureFamily();
     validateRecurringCashflow(input);
     const data = await this.resolveRecurringCashflowData(input);
     await this.prisma.recurringCashflow.findFirstOrThrow({
@@ -411,16 +276,11 @@ export class FinancialPlanningService {
     });
   }
 
-  private async ensurePlanningData() {
+  private async ensureFamily() {
     await this.prisma.family.upsert({
       where: { id: DEFAULT_FAMILY_ID },
       update: {},
       create: { id: DEFAULT_FAMILY_ID, name: DEFAULT_FAMILY_NAME }
-    });
-    return this.prisma.financialSafetySettings.upsert({
-      where: { familyId: DEFAULT_FAMILY_ID },
-      update: {},
-      create: { familyId: DEFAULT_FAMILY_ID }
     });
   }
 
@@ -452,27 +312,12 @@ export class FinancialPlanningService {
 
   private async ensureMonthlyReview(month: string) {
     assertMonth(month);
-    await this.ensurePlanningData();
+    await this.ensureFamily();
     return this.prisma.monthlyReview.upsert({
       where: { familyId_month: { familyId: DEFAULT_FAMILY_ID, month } },
       update: {},
       create: { familyId: DEFAULT_FAMILY_ID, month },
       include: { actions: { orderBy: { createdAt: "asc" } } }
-    });
-  }
-
-  private async listEssentialTransactions(month: string) {
-    const start = monthStart(shiftMonth(month, -3));
-    const end = monthStart(month);
-    return this.prisma.financeTransaction.findMany({
-      where: {
-        familyId: DEFAULT_FAMILY_ID,
-        deletedAt: null,
-        kind: "expense",
-        date: { gte: start, lt: end },
-        category: { expenseNature: { in: ["fixed", "necessary"] } }
-      },
-      select: { amount: true }
     });
   }
 }
@@ -562,32 +407,6 @@ function mapMonthlyReviewAction(row: {
   };
 }
 
-function buildRecurringObligations(
-  items: RecurringCashflow[],
-  start: Date,
-  end: Date
-): SafetyObligation[] {
-  const result: SafetyObligation[] = [];
-  for (const item of items) {
-    if (!item.isActive) continue;
-    for (const date of monthlyOccurrences(item.dayOfMonth, start, end)) {
-      const month = formatDate(date).slice(0, 7);
-      if (item.includedThroughMonth && month <= item.includedThroughMonth) continue;
-      if (item.startMonth && month < item.startMonth) continue;
-      if (item.endMonth && month > item.endMonth) continue;
-      result.push({
-        id: `recurring:${item.id}:${formatDate(date)}`,
-        name: item.name,
-        date: formatDate(date),
-        kind: item.kind,
-        amount: item.amount,
-        ...(item.memberName ? { memberName: item.memberName } : {})
-      });
-    }
-  }
-  return result;
-}
-
 function buildMonthlyChanges(
   current: {
     monthlyIncome: string;
@@ -655,33 +474,6 @@ function aggregateExpenseCategories(transactions: FinanceTransaction[]): Map<str
   return new Map([...cents].map(([name, amount]) => [name, (amount / 100).toFixed(2)]));
 }
 
-function buildConfidenceIssues(input: {
-  month: string;
-  liquidAccounts: Array<{ updatedAt?: string }>;
-  liquidAccountsExplicitlySelected: boolean;
-  recurringCount: number;
-  liabilities: Array<{ status: string; repaymentSchedule: string; monthlyPayment?: string; paymentDay?: number }>;
-}): string[] {
-  const issues: string[] = [];
-  if (input.liquidAccounts.length === 0) issues.push("尚未配置可用的流动资金账户");
-  if (input.liquidAccounts.length > 0 && !input.liquidAccountsExplicitlySelected) {
-    issues.push("流动资金账户未手动指定，当前按资金用途自动识别");
-  }
-  const stale = input.liquidAccounts.filter((item) => {
-    if (!item.updatedAt) return true;
-    return Date.now() - new Date(item.updatedAt).valueOf() > 30 * 24 * 60 * 60 * 1000;
-  }).length;
-  if (stale > 0 && input.month === currentFinanceMonth()) {
-    issues.push(`${stale} 个流动资金账户超过30天未更新`);
-  }
-  if (input.recurringCount === 0) issues.push("尚未配置周期性收入和支出");
-  const incompleteLiabilities = input.liabilities.filter(isIncompleteMonthlyLiability).length;
-  if (incompleteLiabilities > 0) {
-    issues.push(`${incompleteLiabilities} 笔负债缺少月供或还款日`);
-  }
-  return issues;
-}
-
 function validateRecurringCashflow(input: RecurringCashflowInput) {
   if (!input.name?.trim()) throw new BadRequestException("周期项目名称不能为空");
   if (input.kind !== "income" && input.kind !== "expense") {
@@ -708,26 +500,6 @@ function validateAction(input: MonthlyReviewActionInput) {
   if (input.targetAmount && (!Number.isFinite(Number(input.targetAmount)) || Number(input.targetAmount) < 0)) {
     throw new BadRequestException("目标金额无效");
   }
-}
-
-function safetyReferenceDate(month: string): Date {
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
-  const currentMonth = today.slice(0, 7);
-  if (month === currentMonth) return new Date(today + "T00:00:00Z");
-  if (month < currentMonth) return monthStart(shiftMonth(month, 1));
-  return monthStart(month);
-}
-
-function averageMonthlyExpense(
-  transactions: Array<{ amount: { toString(): string } }>,
-  monthCount: number
-): string {
-  const cents = transactions.reduce((sum, item) => sum + Math.round(Number(item.amount.toString()) * 100), 0);
-  return ((cents / Math.max(1, monthCount)) / 100).toFixed(2);
-}
-
-function sumMoney(values: string[]): string {
-  return (values.reduce((sum, value) => sum + Math.round(Number(value) * 100), 0) / 100).toFixed(2);
 }
 
 function normalizeSignedMoney(value: number): string {
